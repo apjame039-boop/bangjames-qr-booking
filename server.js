@@ -193,7 +193,7 @@ app.post('/api/admin/login', (req, res) => {
 
 app.patch('/api/bookings/:id/status', requireAdmin, (req, res) => {
   const { id } = req.params;
-  const { status } = req.body || {};
+  const { status, extraFee, extraNote } = req.body || {};
   const allowed = new Set(['waiting', 'in_progress', 'done', 'cancelled']);
   if (!allowed.has(status)) {
     return res.status(400).json({ error: 'สถานะไม่ถูกต้อง' });
@@ -206,6 +206,15 @@ app.patch('/api/bookings/:id/status', requireAdmin, (req, res) => {
   }
 
   target.status = status;
+  if (extraFee !== undefined) {
+    const parsedFee = Number(extraFee);
+    if (Number.isFinite(parsedFee) && parsedFee >= 0) {
+      target.extraFee = Math.round(parsedFee);
+    }
+  }
+  if (extraNote !== undefined) {
+    target.extraNote = String(extraNote || '').trim();
+  }
   writeBookings(bookings);
   res.json({ booking: target });
 });
