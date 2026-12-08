@@ -126,6 +126,15 @@ app.get('/api/health', (req, res) => {
   res.json({ ok: true, timestamp: new Date().toISOString() });
 });
 
+app.get('/api/config', (req, res) => {
+  const qrTick = Math.floor(Date.now() / 60000);
+  res.json({
+    qrTick,
+    refreshIntervalSec: 60,
+    serverTime: new Date().toISOString()
+  });
+});
+
 app.get('/api/bookings', (req, res) => {
   const bookings = readBookings();
   res.json({ bookings });
