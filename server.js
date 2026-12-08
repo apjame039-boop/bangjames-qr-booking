@@ -156,6 +156,8 @@ app.post('/api/bookings', (req, res) => {
     submodel: String(b.submodel),
     serviceNames: b.serviceNames.map(String),
     totalPrice: Number(b.totalPrice) || 0,
+    extraFee: 0,
+    extraNote: '',
     totalDuration: Number(b.totalDuration) || 0,
     date: String(b.date),
     time: String(b.time),
@@ -195,6 +197,26 @@ app.patch('/api/bookings/:id/status', requireAdmin, (req, res) => {
   }
 
   target.status = status;
+  writeBookings(bookings);
+  res.json({ booking: target });
+});
+
+app.patch('/api/bookings/:id/extra', requireAdmin, (req, res) => {
+  const { id } = req.params;
+  const { extraFee, extraNote } = req.body || {};
+  const parsedFee = Number(extraFee);
+  if (!Number.isFinite(parsedFee) || parsedFee < 0) {
+    return res.status(400).json({ error: 'ยอดค่าใช้จ่ายเพิ่มเติมต้องเป็นตัวเลขตั้งแต่ 0 ขึ้นไป' });
+  }
+
+  const bookings = readBookings();
+  const target = bookings.find(x => x.id === id);
+  if (!target) {
+    return res.status(404).json({ error: 'ไม่พบคิวที่ระบุ' });
+  }
+
+  target.extraFee = Math.round(parsedFee);
+  target.extraNote = String(extraNote || '').trim();
   writeBookings(bookings);
   res.json({ booking: target });
 });

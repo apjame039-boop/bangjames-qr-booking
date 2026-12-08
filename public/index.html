@@ -286,6 +286,36 @@
           <!-- Rendered by JS -->
         </div>
 
+        <!-- Revenue Summary (Daily & Monthly) -->
+        <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 class="font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="bar-chart-3" class="w-4 h-4 text-emerald-600"></i>
+                สรุปยอดรายรับ (รายวัน &amp; สิ้นเดือน)
+              </h3>
+              <p class="text-xs text-slate-500 mt-0.5">รวมค่าบริการหลัก + ค่าใช้จ่ายเพิ่มเติม (ไม่รวมคิวที่ยกเลิก)</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <input type="month" id="admin-revenue-month" class="px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-orange-500" />
+              <button type="button" id="btn-export-monthly-csv" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 transition shrink-0">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                สรุปเดือนนี้ CSV
+              </button>
+            </div>
+          </div>
+
+          <div id="admin-monthly-summary-cards" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
+
+          <div class="border border-slate-200 rounded-xl overflow-hidden">
+            <div class="bg-slate-50 px-3 py-2 border-b border-slate-200 flex items-center justify-between">
+              <span class="text-xs font-bold text-slate-700">รายละเอียดรายรับรายวัน</span>
+              <span id="admin-daily-count-label" class="text-[11px] text-slate-500"></span>
+            </div>
+            <div id="admin-daily-revenue-list" class="divide-y divide-slate-100 max-h-60 overflow-y-auto text-xs"></div>
+          </div>
+        </div>
+
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <!-- Left: Printable QR Code Standee -->
           <div class="lg:col-span-5 space-y-4">
@@ -723,6 +753,10 @@
       return Math.round((service.basePrice * model.priceMultiplier) / 10) * 10;
     }
 
+    function getBookingTotal(b) {
+      return (Number(b.totalPrice) || 0) + (Number(b.extraFee) || 0);
+    }
+
     function getStatusBadge(status) {
       const map = {
         waiting: { text: 'รอคิว', cls: 'bg-amber-100 text-amber-800 border-amber-200' },
@@ -1040,6 +1074,79 @@
       });
     }
 
+    function renderRevenueSummary() {
+      const monthInput = document.getElementById('admin-revenue-month');
+      if (!monthInput) return;
+      if (!monthInput.value) {
+        const now = new Date();
+        monthInput.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      }
+      const selectedMonth = monthInput.value; // YYYY-MM
+
+      const monthBookings = state.bookings.filter(b => b.status !== 'cancelled' && (b.date || '').startsWith(selectedMonth));
+      const doneBookings = monthBookings.filter(b => b.status === 'done');
+
+      const baseSum = monthBookings.reduce((s, b) => s + (Number(b.totalPrice) || 0), 0);
+      const extraSum = monthBookings.reduce((s, b) => s + (Number(b.extraFee) || 0), 0);
+      const grandSum = baseSum + extraSum;
+      const doneSum = doneBookings.reduce((s, b) => s + getBookingTotal(b), 0);
+
+      document.getElementById('admin-monthly-summary-cards').innerHTML = `
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-3">
+          <p class="text-[11px] text-slate-500">คิวเดือนนี้ (เสร็จแล้ว)</p>
+          <p class="text-lg font-extrabold text-slate-900 mt-0.5">${monthBookings.length} <span class="text-xs font-semibold text-emerald-600">(${doneBookings.length} เสร็จ)</span></p>
+        </div>
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-3">
+          <p class="text-[11px] text-slate-500">ค่าบริการหลัก</p>
+          <p class="text-lg font-extrabold text-slate-800 mt-0.5">฿${baseSum.toLocaleString()}</p>
+        </div>
+        <div class="bg-rose-50 border border-rose-200 rounded-xl p-3">
+          <p class="text-[11px] text-rose-700">ค่าใช้จ่ายเพิ่มเติม</p>
+          <p class="text-lg font-extrabold text-rose-600 mt-0.5">฿${extraSum.toLocaleString()}</p>
+        </div>
+        <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-3">
+          <p class="text-[11px] text-emerald-700">รวมยอดเดือนนี้</p>
+          <p class="text-lg font-extrabold text-emerald-700 mt-0.5">฿${grandSum.toLocaleString()}</p>
+          <p class="text-[10px] text-emerald-600">รับเงินแล้ว (เสร็จ): ฿${doneSum.toLocaleString()}</p>
+        </div>
+      `;
+
+      // Group by date
+      const dailyMap = {};
+      monthBookings.forEach(b => {
+        const d = b.date || 'ไม่ระบุวันที่';
+        if (!dailyMap[d]) {
+          dailyMap[d] = { date: d, count: 0, doneCount: 0, base: 0, extra: 0, total: 0 };
+        }
+        dailyMap[d].count += 1;
+        if (b.status === 'done') dailyMap[d].doneCount += 1;
+        dailyMap[d].base += Number(b.totalPrice) || 0;
+        dailyMap[d].extra += Number(b.extraFee) || 0;
+        dailyMap[d].total += getBookingTotal(b);
+      });
+
+      const days = Object.values(dailyMap).sort((a, b) => b.date.localeCompare(a.date));
+      document.getElementById('admin-daily-count-label').textContent = `${days.length} วันที่มีคิว`;
+
+      const dailyEl = document.getElementById('admin-daily-revenue-list');
+      if (days.length === 0) {
+        dailyEl.innerHTML = `<div class="p-4 text-center text-slate-400">ยังไม่มีรายการคิวในเดือน ${selectedMonth}</div>`;
+      } else {
+        dailyEl.innerHTML = days.map(day => `
+          <div class="px-3 py-2.5 flex items-center justify-between gap-2 hover:bg-slate-50">
+            <div>
+              <span class="font-bold text-slate-800">${day.date}</span>
+              <span class="ml-2 text-[11px] text-slate-500">${day.count} คิว (เสร็จ ${day.doneCount})</span>
+            </div>
+            <div class="text-right">
+              <span class="text-slate-500 mr-2">หลัก ฿${day.base.toLocaleString()}${day.extra > 0 ? ` + เพิ่ม ฿${day.extra.toLocaleString()}` : ''}</span>
+              <span class="font-extrabold text-emerald-700">฿${day.total.toLocaleString()}</span>
+            </div>
+          </div>
+        `).join('');
+      }
+    }
+
     function renderAdminTab() {
       const gate = document.getElementById('admin-login-gate');
       const dash = document.getElementById('admin-dashboard-content');
@@ -1050,12 +1157,13 @@
       }
       gate.classList.add('hidden');
       dash.classList.remove('hidden');
+      renderRevenueSummary();
 
       const active = state.bookings.filter(b => b.status !== 'cancelled');
       const waitingCnt = active.filter(b => b.status === 'waiting').length;
       const progCnt = active.filter(b => b.status === 'in_progress').length;
       const doneCnt = active.filter(b => b.status === 'done').length;
-      const totalRev = active.reduce((sum, b) => sum + (b.totalPrice || 0), 0);
+      const totalRev = active.reduce((sum, b) => sum + getBookingTotal(b), 0);
 
       document.getElementById('admin-kpi-cards').innerHTML = `
         <div class="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm">
@@ -1106,9 +1214,19 @@
                 </div>
                 <p class="text-sm font-bold text-slate-800 mt-1">${b.submodel} (${b.plate || 'ไม่ระบุทะเบียน'})</p>
                 <p class="text-xs text-slate-600">ลูกค้า: ${b.customerName} • โทร: ${b.customerPhone}</p>
-                <p class="text-xs text-slate-500 mt-0.5">${b.serviceNames.join(', ')} — <strong class="text-orange-600">฿${b.totalPrice.toLocaleString()}</strong></p>
+                <p class="text-xs text-slate-500 mt-0.5">
+                  ${b.serviceNames.join(', ')} — ค่าบริการ ฿${(Number(b.totalPrice) || 0).toLocaleString()}
+                  ${(Number(b.extraFee) || 0) > 0 ? ` + <span class="text-rose-600 font-semibold">เพิ่มเติม ฿${Number(b.extraFee).toLocaleString()}${b.extraNote ? ` (${b.extraNote})` : ''}</span>` : ''}
+                  = <strong class="text-orange-600">รวม ฿${getBookingTotal(b).toLocaleString()}</strong>
+                </p>
                 ${b.note ? `<p class="text-[11px] text-slate-500 italic mt-0.5">หมายเหตุ: ${b.note}</p>` : ''}
               </div>
+            </div>
+            <div class="bg-slate-50 rounded-lg p-2.5 border border-slate-200/80 flex flex-wrap items-center gap-2">
+              <span class="text-[11px] font-semibold text-slate-600">ค่าใช้จ่ายเพิ่ม (฿):</span>
+              <input type="number" min="0" step="10" value="${Number(b.extraFee) || 0}" data-extra-fee-input="${b.id}" class="w-24 px-2 py-1 rounded-lg border border-slate-300 text-xs font-semibold bg-white" placeholder="0" />
+              <input type="text" value="${(b.extraNote || '').replace(/"/g, '&quot;')}" data-extra-note-input="${b.id}" class="flex-1 min-w-[140px] px-2 py-1 rounded-lg border border-slate-300 text-xs bg-white" placeholder="รายละเอียด เช่น อะไหล่/จูนเพิ่ม" />
+              <button type="button" data-save-extra="${b.id}" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-orange-600 hover:bg-orange-700 text-white transition">บันทึกยอด</button>
             </div>
             <div class="flex flex-wrap gap-1.5 pt-2 border-t border-slate-100">
               <button type="button" data-set-status="${b.id}:in_progress" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-blue-50 hover:bg-blue-100 text-blue-700">รับรถ/กำลังทำ</button>
@@ -1119,6 +1237,54 @@
           </div>
         `;
       }).join('');
+
+      listEl.querySelectorAll('[data-save-extra]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const id = btn.getAttribute('data-save-extra');
+          const feeInput = listEl.querySelector(`[data-extra-fee-input="${id}"]`);
+          const noteInput = listEl.querySelector(`[data-extra-note-input="${id}"]`);
+          const extraFee = Math.max(0, Math.round(Number(feeInput ? feeInput.value : 0) || 0));
+          const extraNote = noteInput ? noteInput.value.trim() : '';
+
+          if (IS_SERVER_MODE) {
+            try {
+              const res = await fetch(`/api/bookings/${encodeURIComponent(id)}/extra`, {
+                method: 'PATCH',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Authorization': `Bearer ${state.adminToken}`
+                },
+                body: JSON.stringify({ extraFee, extraNote })
+              });
+              if (res.status === 401) {
+                state.adminLoggedIn = false;
+                state.adminToken = '';
+                try { localStorage.removeItem(STORAGE_KEY_ADMIN_TOKEN); } catch (e) {}
+                renderAdminTab();
+                showToast('เซสชันหมดอายุ กรุณาเข้าสู่ระบบแอดมินใหม่');
+                return;
+              }
+              if (!res.ok) {
+                showToast('ไม่สามารถบันทึกยอดเพิ่มเติมได้');
+                return;
+              }
+            } catch (e) {
+              showToast('เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ');
+              return;
+            }
+          }
+
+          const booking = state.bookings.find(x => x.id === id);
+          if (booking) {
+            booking.extraFee = extraFee;
+            booking.extraNote = extraNote;
+            saveBookings();
+            renderAdminTab();
+            renderPublicStatusTab();
+            showToast(`บันทึกค่าใช้จ่ายเพิ่มคิว ${id} เรียบร้อย`);
+          }
+        });
+      });
 
       listEl.querySelectorAll('[data-set-status]').forEach(btn => {
         btn.addEventListener('click', async () => {
@@ -1174,7 +1340,7 @@
           <span class="text-slate-500 block mb-0.5">รายการบริการ:</span>
           <span class="font-medium text-slate-800">${booking.serviceNames.join(', ')}</span>
         </div>
-        <div class="flex justify-between pt-1 border-t border-slate-200"><span class="text-slate-500">ประเมินราคา:</span><span class="font-extrabold text-orange-600">฿${booking.totalPrice.toLocaleString()}</span></div>
+        <div class="flex justify-between pt-1 border-t border-slate-200"><span class="text-slate-500">ค่าบริการ / รวมทั้งหมด:</span><span class="font-extrabold text-orange-600">฿${getBookingTotal(booking).toLocaleString()}${(Number(booking.extraFee) || 0) > 0 ? ` (รวมค่าใช้จ่ายเพิ่ม ฿${Number(booking.extraFee).toLocaleString()})` : ''}</span></div>
       `;
       renderQRCode('ticket-qr-box', `${state.settings.shopUrl}#queue=${booking.id}`, 140);
       document.getElementById('ticket-modal').classList.remove('hidden');
@@ -1424,10 +1590,37 @@
 
       document.getElementById('admin-search-input').addEventListener('input', renderAdminTab);
 
+      document.getElementById('admin-revenue-month').addEventListener('change', renderRevenueSummary);
+
+      document.getElementById('btn-export-monthly-csv').addEventListener('click', () => {
+        const selectedMonth = document.getElementById('admin-revenue-month').value || new Date().toISOString().slice(0, 7);
+        const monthBookings = state.bookings.filter(b => b.status !== 'cancelled' && (b.date || '').startsWith(selectedMonth));
+        const rows = [['QueueID', 'Date', 'Time', 'Model', 'Customer', 'Phone', 'Services', 'BasePrice', 'ExtraFee', 'ExtraNote', 'GrandTotal', 'Status']];
+        let sumBase = 0, sumExtra = 0, sumTotal = 0;
+        monthBookings.forEach(b => {
+          const base = Number(b.totalPrice) || 0;
+          const extra = Number(b.extraFee) || 0;
+          const total = base + extra;
+          sumBase += base; sumExtra += extra; sumTotal += total;
+          rows.push([b.id, b.date, b.time, b.submodel, b.customerName, b.customerPhone, b.serviceNames.join(' | '), base, extra, b.extraNote || '', total, b.status]);
+        });
+        rows.push(['รวมทั้งเดือน', selectedMonth, '', '', '', '', '', sumBase, sumExtra, '', sumTotal, '']);
+        const csv = '\uFEFF' + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `bangjames_revenue_${selectedMonth}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(a.href);
+        showToast(`ส่งออกสรุปยอดเดือน ${selectedMonth} เรียบร้อย`);
+      });
+
       document.getElementById('btn-export-csv').addEventListener('click', () => {
-        const rows = [['QueueID', 'Date', 'Time', 'Model', 'Customer', 'Phone', 'Plate', 'Services', 'Price', 'Status']];
+        const rows = [['QueueID', 'Date', 'Time', 'Model', 'Customer', 'Phone', 'Plate', 'Services', 'BasePrice', 'ExtraFee', 'ExtraNote', 'GrandTotal', 'Status']];
         state.bookings.forEach(b => {
-          rows.push([b.id, b.date, b.time, b.submodel, b.customerName, b.customerPhone, b.plate || '', b.serviceNames.join(' | '), b.totalPrice, b.status]);
+          rows.push([b.id, b.date, b.time, b.submodel, b.customerName, b.customerPhone, b.plate || '', b.serviceNames.join(' | '), b.totalPrice, Number(b.extraFee) || 0, b.extraNote || '', getBookingTotal(b), b.status]);
         });
         const csv = '\uFEFF' + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
         const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
