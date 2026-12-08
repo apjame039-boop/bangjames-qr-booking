@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: bangjames-qr-booking
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: ADMIN_EMAIL
+        value: apjame039@gmail.com
+      - key: ADMIN_PASS
+        value: "0949124768"
