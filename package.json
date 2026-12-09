@@ -1,7 +1,7 @@
 {
   "name": "bangjames-qr-booking",
-  "version": "1.0.0",
-  "description": "ระบบจองคิวรีแมพ & เซอร์วิสรถมอเตอร์ไซค์ อู่บังเจมส์ (พร้อม Backend API สำหรับ Render)",
+  "version": "1.1.0",
+  "description": "ระบบจองคิวรีแมพ & เซอร์วิสรถมอเตอร์ไซค์ อู่บังเจมส์ (พร้อม Backend API และรองรับ PostgreSQL สำหรับ Render)",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
@@ -10,6 +10,7 @@
     "node": ">=18.0.0"
   },
   "dependencies": {
-    "express": "^4.21.1"
+    "express": "^4.21.1",
+    "pg": "^8.13.1"
   }
 }

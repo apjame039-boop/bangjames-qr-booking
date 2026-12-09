@@ -296,6 +296,29 @@
           <!-- Rendered by JS -->
         </div>
 
+        <!-- Shop Controls & Walk-in -->
+        <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <button type="button" id="btn-toggle-booking-open" class="px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition bg-emerald-600 text-white">
+                <i data-lucide="power" class="w-3.5 h-3.5"></i>
+                <span id="toggle-booking-open-label">เปิดรับคิวปกติ</span>
+              </button>
+              <button type="button" id="btn-open-walkin-modal" class="px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition bg-orange-600 hover:bg-orange-700 text-white shadow-sm">
+                <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
+                <span>+ เพิ่มคิวหน้าร้าน (Walk-in)</span>
+              </button>
+            </div>
+            <div class="flex items-center gap-2">
+              <input type="date" id="admin-closed-date-input" class="px-2.5 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-800" />
+              <button type="button" id="btn-add-closed-date" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold transition">
+                + ล็อกวันหยุด
+              </button>
+            </div>
+          </div>
+          <div id="admin-closed-dates-list" class="flex flex-wrap gap-1.5 text-xs"></div>
+        </div>
+
         <!-- Revenue Summary (Daily & Monthly) -->
         <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm space-y-4">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -458,9 +481,15 @@
           <!-- Rendered by JS -->
         </div>
         <p class="text-[11px] text-center text-slate-500">แสดงบัตรคิวนี้ให้ช่างเมื่อนำรถมาถึงร้าน หรือแคปหน้าจอเก็บไว้ได้เลยครับ</p>
-        <button type="button" id="btn-ticket-done" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-3 rounded-xl text-sm transition">
-          ตกลง / ดูสถานะคิว
-        </button>
+        <div class="space-y-2">
+          <a id="btn-ticket-send-line" href="https://line.me/R/ti/p/@bangjames" target="_blank" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl text-sm transition flex items-center justify-center gap-1.5">
+            <i data-lucide="message-circle" class="w-4 h-4"></i>
+            <span>ส่งบัตรคิวเข้า LINE ร้าน (@bangjames)</span>
+          </a>
+          <button type="button" id="btn-ticket-done" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-semibold py-2.5 rounded-xl text-sm transition">
+            ดูสถานะคิวทั้งหมด
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -508,8 +537,117 @@
           <label class="block text-xs font-semibold text-slate-700 mb-1">รายละเอียดงาน/อะไหล่เพิ่ม (ถ้ามี)</label>
           <input id="admin-done-extra-note" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-orange-500" placeholder="เช่น แคม+ท่อ+รีแมพ" />
         </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">วิธีรับเงิน</label>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="flex items-center justify-center gap-1.5 p-2 rounded-xl border border-slate-300 text-xs font-semibold cursor-pointer has-[:checked]:bg-emerald-50 has-[:checked]:border-emerald-600 has-[:checked]:text-emerald-700">
+              <input type="radio" name="done-payment" value="cash" class="accent-emerald-600" checked />
+              <span>เงินสด</span>
+            </label>
+            <label class="flex items-center justify-center gap-1.5 p-2 rounded-xl border border-slate-300 text-xs font-semibold cursor-pointer has-[:checked]:bg-blue-50 has-[:checked]:border-blue-600 has-[:checked]:text-blue-700">
+              <input type="radio" name="done-payment" value="transfer" class="accent-blue-600" />
+              <span>เงินโอน</span>
+            </label>
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">บันทึกสเปกรถ / ไฟล์จูน (เก็บประวัติคันนี้)</label>
+          <input id="admin-done-spec-note" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-orange-500" placeholder="เช่น ลูก 56 แคม X ไฟล์จูน V2" />
+        </div>
         <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl text-sm transition shadow-sm">
           บันทึกยอด &amp; กดทำเสร็จแล้ว
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Admin Walk-in Booking -->
+  <div id="admin-walkin-modal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-base text-slate-900">เพิ่มคิวหน้าร้าน (Walk-in)</h3>
+        <button type="button" id="btn-close-walkin-modal" class="p-1.5 rounded-full hover:bg-slate-100 text-slate-500">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <form id="admin-walkin-form" class="space-y-3 text-xs">
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">รุ่นรถ *</label>
+            <select id="walkin-model" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-white font-semibold">
+              <option value="wave">Honda Wave</option>
+              <option value="lead">Honda Lead 125</option>
+              <option value="giorno">Honda Giorno+</option>
+              <option value="pcx">Honda PCX</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">รุ่นย่อย *</label>
+            <input id="walkin-submodel" type="text" required class="w-full px-2.5 py-2 rounded-xl border border-slate-300" placeholder="เช่น Wave 110i LED" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">ชื่อลูกค้า *</label>
+            <input id="walkin-name" type="text" required class="w-full px-2.5 py-2 rounded-xl border border-slate-300" placeholder="เช่น คุณเอ" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">เบอร์โทร / ทะเบียน</label>
+            <input id="walkin-plate" type="text" class="w-full px-2.5 py-2 rounded-xl border border-slate-300" placeholder="08x / 1กข 1234" />
+          </div>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">รายการที่ทำ *</label>
+          <input id="walkin-service" type="text" required class="w-full px-2.5 py-2 rounded-xl border border-slate-300" placeholder="เช่น รีแมพ Stage 1 / รถทริป / ไล่ข้าง" />
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">ยอดเงิน (฿)</label>
+            <input id="walkin-price" type="number" min="0" value="1300" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 font-bold text-orange-600" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">สถานะ</label>
+            <select id="walkin-status" class="w-full px-2 py-2 rounded-xl border border-slate-300 bg-white">
+              <option value="in_progress">กำลังทำ</option>
+              <option value="done">เสร็จแล้ว</option>
+              <option value="waiting">รอคิว</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">รับเงิน</label>
+            <select id="walkin-payment" class="w-full px-2 py-2 rounded-xl border border-slate-300 bg-white">
+              <option value="">ยังไม่จ่าย</option>
+              <option value="cash">เงินสด</option>
+              <option value="transfer">เงินโอน</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">บันทึกสเปกรถ / ไฟล์จูน</label>
+          <input id="walkin-spec" type="text" class="w-full px-2.5 py-2 rounded-xl border border-slate-300" placeholder="เช่น ลูก 56 / แคม X / จูน E20" />
+        </div>
+        <button type="submit" class="w-full bg-orange-600 hover:bg-orange-700 text-white font-bold py-2.5 rounded-xl text-sm transition">
+          บันทึกคิวหน้าร้าน
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Customer Self-Cancel -->
+  <div id="customer-cancel-modal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-base text-slate-900">ยืนยันยกเลิกคิว <span id="cancel-modal-qid" class="text-orange-600"></span></h3>
+        <button type="button" id="btn-close-cancel-modal" class="p-1.5 rounded-full hover:bg-slate-100 text-slate-500">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <form id="customer-cancel-form" class="space-y-3">
+        <input type="hidden" id="cancel-booking-id" />
+        <p class="text-xs text-slate-500">กรุณากรอกเบอร์โทรศัพท์ที่ใช้จองคิวนี้เพื่อยืนยันการยกเลิก</p>
+        <input id="cancel-phone-input" type="tel" required class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500" placeholder="เช่น 0812345678" />
+        <button type="submit" class="w-full bg-rose-600 hover:bg-rose-700 text-white font-bold py-2.5 rounded-xl text-sm transition">
+          ยืนยันยกเลิกคิว
         </button>
       </form>
     </div>
@@ -705,6 +843,7 @@
       bookings: [],
       adminToken: '',
       adminLoggedIn: false,
+      shopState: { bookingOpen: true, closedDates: [] },
       settings: {
         shopName: 'อู่บังเจมส์ รีแมพ & เซอร์วิส',
         shopContact: 'โทร: 099-790-4459 • Line: @bangjames',
@@ -712,12 +851,33 @@
       }
     };
 
+    async function sha256Hex16(str) {
+      try {
+        const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+        return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
+      } catch {
+        return '';
+      }
+    }
+
+    function getBangkokNowClient() {
+      const now = new Date();
+      const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+      const time = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', hour12: false }).format(now);
+      return { date, time };
+    }
+
     async function syncBookingsFromServer() {
       if (!IS_SERVER_MODE) return;
       try {
-        const res = await fetch('/api/bookings', { cache: 'no-store' });
+        const headers = state.adminToken ? { 'Authorization': `Bearer ${state.adminToken}` } : {};
+        const res = await fetch('/api/bookings', { cache: 'no-store', headers });
         if (res.ok) {
           const data = await res.json();
+          if (data.shopState) {
+            state.shopState = data.shopState;
+            renderShopClosedBanner();
+          }
           if (Array.isArray(data.bookings)) {
             state.bookings = data.bookings;
             saveBookings();
@@ -727,6 +887,22 @@
           }
         }
       } catch (e) {}
+    }
+
+    function renderShopClosedBanner() {
+      const banner = document.getElementById('shop-closed-banner');
+      if (!banner) return;
+      const isClosed = !state.shopState.bookingOpen || (state.shopState.closedDates || []).includes(state.selectedDate);
+      banner.classList.toggle('hidden', !isClosed);
+      const title = document.getElementById('shop-closed-title');
+      const desc = document.getElementById('shop-closed-desc');
+      if (!state.shopState.bookingOpen) {
+        if (title) title.textContent = 'ขณะนี้ร้านปิดรับจองคิวชั่วคราว';
+        if (desc) desc.textContent = 'กรุณาติดต่อสอบถามทางร้านโดยตรงที่โทร 099-790-4459 หรือ Line: @bangjames';
+      } else if ((state.shopState.closedDates || []).includes(state.selectedDate)) {
+        if (title) title.textContent = `วันที่ ${state.selectedDate} เป็นวันหยุดร้าน`;
+        if (desc) desc.textContent = 'กรุณาเลือกวันอื่นที่เปิดให้บริการเพื่อทำการจองคิวครับ';
+      }
     }
 
     function loadInitialData() {
@@ -1065,25 +1241,39 @@
         }
       }
 
+      renderShopClosedBanner();
+      const bkk = getBangkokNowClient();
+      const isDateClosed = !state.shopState.bookingOpen || (state.shopState.closedDates || []).includes(state.selectedDate);
       const takenTimes = new Set(
         state.bookings
           .filter(b => b.date === state.selectedDate && b.status !== 'cancelled')
           .map(b => b.time)
       );
 
-      if (!state.selectedTime || takenTimes.has(state.selectedTime)) {
-        const firstFree = TIME_SLOTS.find(t => !takenTimes.has(t));
+      const isSlotDisabled = (time) => {
+        if (isDateClosed) return true;
+        if (takenTimes.has(time)) return true;
+        if (state.selectedDate < bkk.date) return true;
+        if (state.selectedDate === bkk.date && time <= bkk.time) return true;
+        return false;
+      };
+
+      if (!state.selectedTime || isSlotDisabled(state.selectedTime)) {
+        const firstFree = TIME_SLOTS.find(t => !isSlotDisabled(t));
         state.selectedTime = firstFree || '';
       }
 
       const timeGrid = document.getElementById('time-slots-grid');
       timeGrid.innerHTML = TIME_SLOTS.map(time => {
         const isTaken = takenTimes.has(time);
-        const active = state.selectedTime === time && !isTaken;
+        const isPast = state.selectedDate < bkk.date || (state.selectedDate === bkk.date && time <= bkk.time);
+        const disabled = isDateClosed || isTaken || isPast;
+        const active = state.selectedTime === time && !disabled;
+        const statusText = isDateClosed ? 'ปิด' : isTaken ? 'เต็ม' : isPast ? 'เลยเวลา' : 'ว่าง';
         return `
-          <button type="button" data-time="${time}" ${isTaken ? 'disabled' : ''} class="py-2.5 px-3 rounded-xl border text-sm font-semibold flex items-center justify-between transition ${isTaken ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed' : active ? 'bg-orange-600 text-white border-orange-600 shadow-sm' : 'bg-white text-slate-800 border-slate-200 hover:border-orange-400'}">
+          <button type="button" data-time="${time}" ${disabled ? 'disabled' : ''} class="py-2.5 px-3 rounded-xl border text-sm font-semibold flex items-center justify-between transition ${disabled ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed' : active ? 'bg-orange-600 text-white border-orange-600 shadow-sm' : 'bg-white text-slate-800 border-slate-200 hover:border-orange-400'}">
             <span>${time} น.</span>
-            <span class="text-[11px] font-medium ${isTaken ? 'text-slate-400' : active ? 'text-orange-100' : 'text-emerald-600'}">${isTaken ? 'เต็ม' : 'ว่าง'}</span>
+            <span class="text-[11px] font-medium ${disabled ? 'text-slate-400' : active ? 'text-orange-100' : 'text-emerald-600'}">${statusText}</span>
           </button>
         `;
       }).join('');
@@ -1112,7 +1302,7 @@
         : `฿${totalPrice.toLocaleString()}`;
     }
 
-    function renderPublicStatusTab() {
+    async function renderPublicStatusTab() {
       const query = (document.getElementById('status-search-input').value || '').trim().toLowerCase();
       const activeBookings = state.bookings.filter(b => b.status !== 'cancelled');
       const waitingCount = activeBookings.filter(b => b.status === 'waiting').length;
@@ -1134,11 +1324,14 @@
         </div>
       `;
 
+      const qDigits = query.replace(/\D/g, '');
+      const qHash = qDigits.length >= 7 ? await sha256Hex16(qDigits) : '';
       const filtered = state.bookings.filter(b => {
         if (!query) return true;
-        return b.id.toLowerCase().includes(query) ||
-               b.customerPhone.toLowerCase().includes(query) ||
-               b.customerName.toLowerCase().includes(query);
+        const idMatch = (b.id || '').toLowerCase().includes(query);
+        const nameMatch = (b.customerName || '').toLowerCase().includes(query);
+        const phoneMatch = (b.customerPhone || '').toLowerCase().includes(query) || (qDigits && b.phoneTail && qDigits.endsWith(b.phoneTail)) || (qHash && b.phoneHash === qHash);
+        return idMatch || nameMatch || phoneMatch;
       });
 
       const listEl = document.getElementById('public-queue-list');
@@ -1160,12 +1353,25 @@
               <p class="text-sm font-bold text-slate-800">${b.submodel} • คุณ${b.customerName}</p>
               <p class="text-xs text-slate-500">${b.serviceNames.join(' + ')}</p>
             </div>
-            <button type="button" data-view-ticket="${b.id}" class="shrink-0 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition">
-              ดูบัตรคิว QR
-            </button>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" data-view-ticket="${b.id}" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition">
+                ดูบัตรคิว QR
+              </button>
+              ${b.status === 'waiting' ? `<button type="button" data-customer-cancel="${b.id}" class="px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 hover:bg-rose-100 text-xs font-semibold text-rose-700 transition">ยกเลิกคิว</button>` : ''}
+            </div>
           </div>
         `;
       }).join('');
+
+      listEl.querySelectorAll('[data-customer-cancel]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const qid = btn.getAttribute('data-customer-cancel');
+          document.getElementById('cancel-booking-id').value = qid;
+          document.getElementById('cancel-modal-qid').textContent = qid;
+          document.getElementById('cancel-phone-input').value = '';
+          document.getElementById('customer-cancel-modal').classList.remove('hidden');
+        });
+      });
 
       listEl.querySelectorAll('[data-view-ticket]').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -1191,6 +1397,8 @@
       const baseSum = monthBookings.reduce((s, b) => s + (Number(b.totalPrice) || 0), 0);
       const extraSum = monthBookings.reduce((s, b) => s + (Number(b.extraFee) || 0), 0);
       const grandSum = baseSum + extraSum;
+      const cashSum = doneBookings.filter(b => b.paymentMethod === 'cash').reduce((s, b) => s + getBookingTotal(b), 0);
+      const transferSum = doneBookings.filter(b => b.paymentMethod === 'transfer').reduce((s, b) => s + getBookingTotal(b), 0);
       const doneSum = doneBookings.reduce((s, b) => s + getBookingTotal(b), 0);
 
       document.getElementById('admin-monthly-summary-cards').innerHTML = `
@@ -1199,8 +1407,9 @@
           <p class="text-lg font-extrabold text-slate-900 mt-0.5">${monthBookings.length} <span class="text-xs font-semibold text-emerald-600">(${doneBookings.length} เสร็จ)</span></p>
         </div>
         <div class="bg-slate-50 border border-slate-200 rounded-xl p-3">
-          <p class="text-[11px] text-slate-500">ค่าบริการหลัก</p>
-          <p class="text-lg font-extrabold text-slate-800 mt-0.5">฿${baseSum.toLocaleString()}</p>
+          <p class="text-[11px] text-slate-500">เงินสด / เงินโอน</p>
+          <p class="text-xs font-bold text-emerald-700 mt-1">สด: ฿${cashSum.toLocaleString()}</p>
+          <p class="text-xs font-bold text-blue-700">โอน: ฿${transferSum.toLocaleString()}</p>
         </div>
         <div class="bg-rose-50 border border-rose-200 rounded-xl p-3">
           <p class="text-[11px] text-rose-700">ค่าใช้จ่ายเพิ่มเติม</p>
@@ -1209,7 +1418,7 @@
         <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-3">
           <p class="text-[11px] text-emerald-700">รวมยอดเดือนนี้</p>
           <p class="text-lg font-extrabold text-emerald-700 mt-0.5">฿${grandSum.toLocaleString()}</p>
-          <p class="text-[10px] text-emerald-600">รับเงินแล้ว (เสร็จ): ฿${doneSum.toLocaleString()}</p>
+          <p class="text-[10px] text-emerald-600">ปิดงานแล้ว: ฿${doneSum.toLocaleString()}</p>
         </div>
       `;
 
@@ -1249,6 +1458,71 @@
       }
     }
 
+    function renderShopControlsUI() {
+      const btn = document.getElementById('btn-toggle-booking-open');
+      const lbl = document.getElementById('toggle-booking-open-label');
+      if (btn && lbl) {
+        if (state.shopState.bookingOpen) {
+          btn.className = 'px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition bg-emerald-600 hover:bg-emerald-700 text-white';
+          lbl.textContent = 'เปิดรับคิวปกติ';
+        } else {
+          btn.className = 'px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition bg-rose-600 hover:bg-rose-700 text-white';
+          lbl.textContent = 'ปิดรับคิวชั่วคราว';
+        }
+      }
+      const list = document.getElementById('admin-closed-dates-list');
+      if (list) {
+        const dates = state.shopState.closedDates || [];
+        if (dates.length === 0) {
+          list.innerHTML = '<span class="text-[11px] text-slate-400">ยังไม่มีวันหยุดร้านที่ล็อกไว้</span>';
+        } else {
+          list.innerHTML = dates.map(d => `
+            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200 text-rose-700 font-semibold">
+              วันหยุด: ${d}
+              <button type="button" data-remove-closed-date="${d}" class="hover:text-rose-900 font-bold ml-1">&times;</button>
+            </span>
+          `).join('');
+          list.querySelectorAll('[data-remove-closed-date]').forEach(b => {
+            b.addEventListener('click', async () => {
+              const targetDate = b.getAttribute('data-remove-closed-date');
+              const nextDates = (state.shopState.closedDates || []).filter(x => x !== targetDate);
+              await updateShopStateOnServer({ closedDates: nextDates });
+            });
+          });
+        }
+      }
+    }
+
+    async function updateShopStateOnServer(patch) {
+      if (IS_SERVER_MODE) {
+        try {
+          const res = await fetch('/api/admin/shop-state', {
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${state.adminToken}`
+            },
+            body: JSON.stringify(patch)
+          });
+          if (res.ok) {
+            const data = await res.json();
+            state.shopState = data.shopState;
+          } else {
+            showToast('ไม่สามารถอัปเดตสถานะร้านได้');
+            return;
+          }
+        } catch {
+          showToast('เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ');
+          return;
+        }
+      } else {
+        state.shopState = { ...state.shopState, ...patch };
+      }
+      renderShopControlsUI();
+      renderDateAndTime();
+      showToast('อัปเดตสถานะร้านเรียบร้อย');
+    }
+
     function renderAdminTab() {
       const gate = document.getElementById('admin-login-gate');
       const dash = document.getElementById('admin-dashboard-content');
@@ -1259,6 +1533,7 @@
       }
       gate.classList.add('hidden');
       dash.classList.remove('hidden');
+      renderShopControlsUI();
       renderRevenueSummary();
 
       const active = state.bookings.filter(b => b.status !== 'cancelled');
@@ -1315,7 +1590,8 @@
                   <span class="text-xs text-slate-500">${b.date} • ${b.time} น.</span>
                 </div>
                 <p class="text-sm font-bold text-slate-800 mt-1">${b.submodel} (${b.plate || 'ไม่ระบุทะเบียน'})</p>
-                <p class="text-xs text-slate-600">ลูกค้า: ${b.customerName} • โทร: ${b.customerPhone}</p>
+                <p class="text-xs text-slate-600">ลูกค้า: ${b.customerName} • โทร: <a href="tel:${b.customerPhone}" class="underline text-blue-600">${b.customerPhone}</a>${b.isWalkIn ? ' <span class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 text-[10px] font-bold">Walk-in</span>' : ''}${b.paymentMethod === 'cash' ? ' <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[10px] font-bold">เงินสด</span>' : b.paymentMethod === 'transfer' ? ' <span class="px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 text-[10px] font-bold">เงินโอน</span>' : ''}</p>
+                ${b.specNote ? `<p class="text-[11px] text-indigo-700 font-semibold mt-0.5">สเปก/ไฟล์จูน: ${b.specNote}</p>` : ''}
                 <p class="text-xs text-slate-500 mt-0.5">
                   ${b.serviceNames.join(', ')} — ค่าบริการ ฿${(Number(b.totalPrice) || 0).toLocaleString()}
                   ${(Number(b.extraFee) || 0) > 0 ? ` + <span class="text-rose-600 font-semibold">เพิ่มเติม ฿${Number(b.extraFee).toLocaleString()}${b.extraNote ? ` (${b.extraNote})` : ''}</span>` : ''}
@@ -1399,6 +1675,8 @@
               document.getElementById('admin-done-base-price').textContent = `฿${(Number(b.totalPrice) || 0).toLocaleString()}`;
               document.getElementById('admin-done-extra-fee').value = Number(b.extraFee) || 0;
               document.getElementById('admin-done-extra-note').value = b.extraNote || '';
+              const specInput = document.getElementById('admin-done-spec-note');
+              if (specInput) specInput.value = b.specNote || '';
               document.getElementById('admin-done-modal').classList.remove('hidden');
               return;
             }
@@ -1456,6 +1734,11 @@
         </div>
         <div class="flex justify-between pt-1 border-t border-slate-200"><span class="text-slate-500">ค่าบริการ / รวมทั้งหมด:</span><span class="font-extrabold text-orange-600">${getBookingTotal(booking) > 0 ? `฿${getBookingTotal(booking).toLocaleString()}${(Number(booking.extraFee) || 0) > 0 ? ` (รวมยอดเพิ่ม ฿${Number(booking.extraFee).toLocaleString()})` : ''}` : 'รอแอดมินระบุราคาหลังทำเสร็จ'}</span></div>
       `;
+      const lineBtn = document.getElementById('btn-ticket-send-line');
+      if (lineBtn) {
+        const msg = `จองคิว ${booking.id}\nรุ่น: ${booking.submodel}\nวันที่: ${booking.date} เวลา ${booking.time} น.\nชื่อ: ${booking.customerName}\nบริการ: ${(booking.serviceNames || []).join(', ')}`;
+        lineBtn.href = `https://line.me/R/oaMessage/@bangjames/?${encodeURIComponent(msg)}`;
+      }
       renderQRCode('ticket-qr-box', `${state.settings.shopUrl}#queue=${booking.id}`, 140);
       document.getElementById('ticket-modal').classList.remove('hidden');
     }
@@ -1631,6 +1914,105 @@
         }
       });
 
+      document.getElementById('btn-toggle-booking-open').addEventListener('click', () => {
+        updateShopStateOnServer({ bookingOpen: !state.shopState.bookingOpen });
+      });
+
+      document.getElementById('btn-add-closed-date').addEventListener('click', () => {
+        const d = document.getElementById('admin-closed-date-input').value;
+        if (!d) { showToast('กรุณาเลือกวันที่ต้องการล็อก'); return; }
+        const nextDates = Array.from(new Set([...(state.shopState.closedDates || []), d]));
+        updateShopStateOnServer({ closedDates: nextDates });
+      });
+
+      document.getElementById('btn-open-walkin-modal').addEventListener('click', () => {
+        document.getElementById('admin-walkin-modal').classList.remove('hidden');
+      });
+
+      document.getElementById('btn-close-walkin-modal').addEventListener('click', () => {
+        document.getElementById('admin-walkin-modal').classList.add('hidden');
+      });
+
+      document.getElementById('admin-walkin-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const modelId = document.getElementById('walkin-model').value;
+        const mObj = BIKE_MODELS.find(m => m.id === modelId) || BIKE_MODELS[0];
+        const payload = {
+          modelId,
+          modelName: mObj.name,
+          submodel: document.getElementById('walkin-submodel').value.trim(),
+          customerName: document.getElementById('walkin-name').value.trim(),
+          plate: document.getElementById('walkin-plate').value.trim(),
+          serviceNames: [document.getElementById('walkin-service').value.trim()],
+          totalPrice: Math.max(0, Math.round(Number(document.getElementById('walkin-price').value) || 0)),
+          status: document.getElementById('walkin-status').value,
+          paymentMethod: document.getElementById('walkin-payment').value,
+          specNote: document.getElementById('walkin-spec').value.trim()
+        };
+        if (IS_SERVER_MODE) {
+          try {
+            const res = await fetch('/api/admin/bookings', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${state.adminToken}`
+              },
+              body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+            if (!res.ok) {
+              showToast(data.error || 'ไม่สามารถเพิ่มคิวหน้าร้านได้');
+              return;
+            }
+            state.bookings.push(data.booking);
+          } catch {
+            showToast('เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ');
+            return;
+          }
+        } else {
+          state.bookings.push({ ...payload, id: `Q-${String(state.bookings.length + 1).padStart(3, '0')}`, date: getBangkokNowClient().date, time: getBangkokNowClient().time, isWalkIn: true, extraFee: 0, extraNote: '' });
+        }
+        saveBookings();
+        e.target.reset();
+        document.getElementById('admin-walkin-modal').classList.add('hidden');
+        renderAdminTab();
+        showToast('เพิ่มคิวหน้าร้านเรียบร้อย');
+      });
+
+      document.getElementById('btn-close-cancel-modal').addEventListener('click', () => {
+        document.getElementById('customer-cancel-modal').classList.add('hidden');
+      });
+
+      document.getElementById('customer-cancel-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const id = document.getElementById('cancel-booking-id').value;
+        const phone = document.getElementById('cancel-phone-input').value.trim();
+        if (IS_SERVER_MODE) {
+          try {
+            const res = await fetch(`/api/bookings/${encodeURIComponent(id)}/cancel`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ phone })
+            });
+            const data = await res.json();
+            if (!res.ok) {
+              showToast(data.error || 'ไม่สามารถยกเลิกคิวได้');
+              return;
+            }
+          } catch {
+            showToast('เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ');
+            return;
+          }
+        }
+        const b = state.bookings.find(x => x.id === id);
+        if (b) b.status = 'cancelled';
+        saveBookings();
+        document.getElementById('customer-cancel-modal').classList.add('hidden');
+        renderPublicStatusTab();
+        renderDateAndTime();
+        showToast(`ยกเลิกคิว ${id} เรียบร้อย`);
+      });
+
       document.getElementById('btn-close-done-modal').addEventListener('click', () => {
         document.getElementById('admin-done-modal').classList.add('hidden');
       });
@@ -1640,6 +2022,9 @@
         const id = document.getElementById('admin-done-booking-id').value;
         const extraFee = Math.max(0, Math.round(Number(document.getElementById('admin-done-extra-fee').value) || 0));
         const extraNote = document.getElementById('admin-done-extra-note').value.trim();
+        const payEl = document.querySelector('input[name="done-payment"]:checked');
+        const paymentMethod = payEl ? payEl.value : 'cash';
+        const specNote = (document.getElementById('admin-done-spec-note').value || '').trim();
 
         if (IS_SERVER_MODE) {
           try {
@@ -1649,7 +2034,7 @@
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer ${state.adminToken}`
               },
-              body: JSON.stringify({ status: 'done', extraFee, extraNote })
+              body: JSON.stringify({ status: 'done', extraFee, extraNote, paymentMethod, specNote })
             });
             if (res.status === 401) {
               state.adminLoggedIn = false;
@@ -1675,6 +2060,8 @@
           booking.status = 'done';
           booking.extraFee = extraFee;
           booking.extraNote = extraNote;
+          booking.paymentMethod = paymentMethod;
+          booking.specNote = specNote;
           saveBookings();
           renderAdminTab();
           renderPublicStatusTab();
@@ -1787,14 +2174,14 @@
       document.getElementById('btn-export-monthly-csv').addEventListener('click', () => {
         const selectedMonth = document.getElementById('admin-revenue-month').value || new Date().toISOString().slice(0, 7);
         const monthBookings = state.bookings.filter(b => b.status !== 'cancelled' && (b.date || '').startsWith(selectedMonth));
-        const rows = [['QueueID', 'Date', 'Time', 'Model', 'Customer', 'Phone', 'Services', 'BasePrice', 'ExtraFee', 'ExtraNote', 'GrandTotal', 'Status']];
+        const rows = [['QueueID', 'Date', 'Time', 'Model', 'Customer', 'Phone', 'Services', 'BasePrice', 'ExtraFee', 'ExtraNote', 'GrandTotal', 'PaymentMethod', 'SpecNote', 'Status']];
         let sumBase = 0, sumExtra = 0, sumTotal = 0;
         monthBookings.forEach(b => {
           const base = Number(b.totalPrice) || 0;
           const extra = Number(b.extraFee) || 0;
           const total = base + extra;
           sumBase += base; sumExtra += extra; sumTotal += total;
-          rows.push([b.id, b.date, b.time, b.submodel, b.customerName, b.customerPhone, b.serviceNames.join(' | '), base, extra, b.extraNote || '', total, b.status]);
+          rows.push([b.id, b.date, b.time, b.submodel, b.customerName, b.customerPhone, b.serviceNames.join(' | '), base, extra, b.extraNote || '', total, b.paymentMethod || '', b.specNote || '', b.status]);
         });
         rows.push(['รวมทั้งเดือน', selectedMonth, '', '', '', '', '', sumBase, sumExtra, '', sumTotal, '']);
         const csv = '\uFEFF' + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
