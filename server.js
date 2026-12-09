@@ -12,6 +12,7 @@ const TOKEN_SECRET = process.env.SESSION_SECRET || crypto.createHash('sha256').u
 const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(__dirname, 'data');
 const DATA_FILE = path.join(DATA_DIR, 'bookings.json');
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
+const CATALOG_FILE = path.join(DATA_DIR, 'catalog.json');
 
 let pgPool = null;
 if (process.env.DATABASE_URL) {
@@ -22,7 +23,7 @@ if (process.env.DATABASE_URL) {
   });
 }
 
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '5mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 function getBangkokNow() {
@@ -42,6 +43,20 @@ function getBangkokNow() {
   return { date: dateFmt, time: timeFmt };
 }
 
+function defaultShopState() {
+  return {
+    bookingOpen: true,
+    closedDates: [],
+    maxActivePerPhone: 2,
+    telegramBotToken: process.env.TELEGRAM_BOT_TOKEN || '',
+    telegramChatId: process.env.TELEGRAM_CHAT_ID || '',
+    ntfyTopic: process.env.NTFY_TOPIC || '',
+    promptpayEnabled: true,
+    promptpayId: '0997904459',
+    depositAmount: 500
+  };
+}
+
 function defaultSeedBookings() {
   const today = getBangkokNow().date;
   return [
@@ -56,6 +71,9 @@ function defaultSeedBookings() {
       extraNote: '',
       paymentMethod: 'transfer',
       specNote: '',
+      mileage: null,
+      nextServiceMileage: null,
+      depositRef: '',
       totalDuration: 90,
       date: today,
       time: '14:00',
@@ -77,6 +95,9 @@ function defaultSeedBookings() {
       extraNote: '',
       paymentMethod: '',
       specNote: '',
+      mileage: null,
+      nextServiceMileage: null,
+      depositRef: '',
       totalDuration: 60,
       date: today,
       time: '15:00',
@@ -98,6 +119,9 @@ function defaultSeedBookings() {
       extraNote: '',
       paymentMethod: '',
       specNote: '',
+      mileage: null,
+      nextServiceMileage: null,
+      depositRef: '',
       totalDuration: 70,
       date: today,
       time: '13:00',
@@ -112,14 +136,12 @@ function defaultSeedBookings() {
 }
 
 function ensureLocalFiles() {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
+  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
   if (!fs.existsSync(DATA_FILE)) {
     fs.writeFileSync(DATA_FILE, JSON.stringify(defaultSeedBookings(), null, 2), 'utf-8');
   }
   if (!fs.existsSync(SETTINGS_FILE)) {
-    fs.writeFileSync(SETTINGS_FILE, JSON.stringify({ bookingOpen: true, closedDates: [] }, null, 2), 'utf-8');
+    fs.writeFileSync(SETTINGS_FILE, JSON.stringify(defaultShopState(), null, 2), 'utf-8');
   }
 }
 
@@ -149,7 +171,7 @@ async function initDb() {
   }
   await pgPool.query(
     `INSERT INTO shop_settings (key, value) VALUES ('shop_state', $1) ON CONFLICT (key) DO NOTHING`,
-    [JSON.stringify({ bookingOpen: true, closedDates: [] })]
+    [JSON.stringify(defaultShopState())]
   );
 }
 
@@ -185,31 +207,31 @@ async function writeBooking(booking) {
 }
 
 async function readShopState() {
+  const def = defaultShopState();
   if (!pgPool) {
     ensureLocalFiles();
     try {
       const s = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf-8'));
-      return {
-        bookingOpen: s.bookingOpen !== false,
-        closedDates: Array.isArray(s.closedDates) ? s.closedDates : []
-      };
+      return { ...def, ...s, closedDates: Array.isArray(s.closedDates) ? s.closedDates : [] };
     } catch {
-      return { bookingOpen: true, closedDates: [] };
+      return def;
     }
   }
   const res = await pgPool.query("SELECT value FROM shop_settings WHERE key = 'shop_state'");
-  if (res.rows.length === 0) return { bookingOpen: true, closedDates: [] };
+  if (res.rows.length === 0) return def;
   const s = res.rows[0].value || {};
-  return {
-    bookingOpen: s.bookingOpen !== false,
-    closedDates: Array.isArray(s.closedDates) ? s.closedDates : []
-  };
+  return { ...def, ...s, closedDates: Array.isArray(s.closedDates) ? s.closedDates : [] };
 }
 
 async function writeShopState(nextState) {
+  const current = await readShopState();
   const clean = {
-    bookingOpen: nextState.bookingOpen !== false,
-    closedDates: Array.isArray(nextState.closedDates) ? Array.from(new Set(nextState.closedDates.map(String))).sort() : []
+    ...current,
+    ...nextState,
+    bookingOpen: nextState.bookingOpen !== undefined ? Boolean(nextState.bookingOpen) : current.bookingOpen,
+    closedDates: Array.isArray(nextState.closedDates) ? Array.from(new Set(nextState.closedDates.map(String))).sort() : current.closedDates,
+    maxActivePerPhone: Math.max(1, Math.min(10, Number(nextState.maxActivePerPhone ?? current.maxActivePerPhone) || 2)),
+    depositAmount: Math.max(0, Math.round(Number(nextState.depositAmount ?? current.depositAmount) || 0))
   };
   if (!pgPool) {
     ensureLocalFiles();
@@ -222,6 +244,81 @@ async function writeShopState(nextState) {
     [JSON.stringify(clean)]
   );
   return clean;
+}
+
+function sanitizePublicShopState(s) {
+  return {
+    bookingOpen: s.bookingOpen !== false,
+    closedDates: s.closedDates || [],
+    maxActivePerPhone: s.maxActivePerPhone || 2,
+    promptpayEnabled: Boolean(s.promptpayEnabled && s.promptpayId),
+    promptpayId: s.promptpayEnabled ? (s.promptpayId || '') : '',
+    depositAmount: s.depositAmount || 500
+  };
+}
+
+async function readCatalog() {
+  if (!pgPool) {
+    ensureLocalFiles();
+    if (!fs.existsSync(CATALOG_FILE)) return null;
+    try {
+      return JSON.parse(fs.readFileSync(CATALOG_FILE, 'utf-8'));
+    } catch {
+      return null;
+    }
+  }
+  const res = await pgPool.query("SELECT value FROM shop_settings WHERE key = 'catalog'");
+  return res.rows.length ? res.rows[0].value : null;
+}
+
+async function writeCatalog(catalog) {
+  if (!pgPool) {
+    ensureLocalFiles();
+    fs.writeFileSync(CATALOG_FILE, JSON.stringify(catalog, null, 2), 'utf-8');
+    return catalog;
+  }
+  await pgPool.query(
+    `INSERT INTO shop_settings (key, value) VALUES ('catalog', $1)
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+    [JSON.stringify(catalog)]
+  );
+  return catalog;
+}
+
+async function sendNtfyNotification(shopState, title, message) {
+  const topic = (shopState.ntfyTopic || process.env.NTFY_TOPIC || '').trim();
+  if (!topic) return { sent: false, reason: 'not_configured' };
+  try {
+    const res = await fetch(`https://ntfy.sh/${encodeURIComponent(topic)}`, {
+      method: 'POST',
+      headers: {
+        'Title': title,
+        'Priority': 'high',
+        'Tags': 'motorcycle,bell'
+      },
+      body: message
+    });
+    return { sent: res.ok };
+  } catch (err) {
+    return { sent: false, reason: err.message };
+  }
+}
+
+async function sendTelegramNotification(shopState, text) {
+  const token = (shopState.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN || '').trim();
+  const chatId = (shopState.telegramChatId || process.env.TELEGRAM_CHAT_ID || '').trim();
+  if (!token || !chatId) return { sent: false, reason: 'not_configured' };
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chatId, text, parse_mode: 'HTML' })
+    });
+    const data = await res.json();
+    return { sent: Boolean(data.ok), data };
+  } catch (err) {
+    return { sent: false, reason: err.message };
+  }
 }
 
 function normalizeDigits(phone) {
@@ -251,6 +348,11 @@ function sanitizePublicBooking(b) {
     totalPrice: b.totalPrice,
     extraFee: b.extraFee || 0,
     extraNote: b.extraNote || '',
+    paymentMethod: b.paymentMethod || '',
+    specNote: b.specNote || '',
+    mileage: b.mileage || null,
+    nextServiceMileage: b.nextServiceMileage || null,
+    depositRef: b.depositRef || '',
     totalDuration: b.totalDuration || 0,
     date: b.date,
     time: b.time,
@@ -303,10 +405,13 @@ app.get('/api/health', (req, res) => {
 app.get('/api/config', async (req, res) => {
   const qrTick = Math.floor(Date.now() / 60000);
   const shopState = await readShopState();
+  const catalog = await readCatalog();
+  const isAdmin = isAdminRequest(req);
   res.json({
     qrTick,
     refreshIntervalSec: 60,
-    shopState,
+    shopState: isAdmin ? shopState : sanitizePublicShopState(shopState),
+    catalog,
     serverTime: new Date().toISOString()
   });
 });
@@ -314,10 +419,12 @@ app.get('/api/config', async (req, res) => {
 app.get('/api/bookings', async (req, res) => {
   const bookings = await readBookings();
   const shopState = await readShopState();
+  const catalog = await readCatalog();
   const isAdmin = isAdminRequest(req);
   res.json({
     bookings: isAdmin ? bookings : bookings.map(sanitizePublicBooking),
-    shopState
+    shopState: isAdmin ? shopState : sanitizePublicShopState(shopState),
+    catalog
   });
 });
 
@@ -341,6 +448,20 @@ app.post('/api/bookings', async (req, res) => {
   }
 
   const bookings = await readBookings();
+
+  // Anti-spam: limit active bookings per phone number
+  const phoneDigits = normalizeDigits(b.customerPhone);
+  const maxPerPhone = shopState.maxActivePerPhone || 2;
+  if (phoneDigits.length >= 9) {
+    const activeCount = bookings.filter(x =>
+      (x.status === 'waiting' || x.status === 'in_progress') &&
+      normalizeDigits(x.customerPhone) === phoneDigits
+    ).length;
+    if (activeCount >= maxPerPhone) {
+      return res.status(429).json({ error: `เบอร์นี้มีคิวที่รอทำอยู่แล้ว ${activeCount} คิว กรุณารอให้เสร็จหรือยกเลิกคิวเดิมก่อนจองเพิ่มครับ` });
+    }
+  }
+
   const slotTaken = bookings.some(x => x.date === b.date && x.time === b.time && x.status !== 'cancelled');
   if (slotTaken) {
     return res.status(409).json({ error: 'ช่วงเวลานี้ถูกจองแล้ว กรุณาเลือกเวลาอื่น' });
@@ -363,6 +484,9 @@ app.post('/api/bookings', async (req, res) => {
     extraNote: '',
     paymentMethod: '',
     specNote: '',
+    mileage: null,
+    nextServiceMileage: null,
+    depositRef: String(b.depositRef || '').trim(),
     totalDuration: Number(b.totalDuration) || 0,
     date: String(b.date),
     time: String(b.time),
@@ -376,6 +500,20 @@ app.post('/api/bookings', async (req, res) => {
   };
 
   await writeBooking(newBooking);
+
+  // Fire-and-forget Telegram notification
+  const msgLines = [
+    `🏍️ <b>มีคิวจองใหม่! (${newBooking.id})</b>`,
+    `📅 วันที่: ${newBooking.date} เวลา ${newBooking.time} น.`,
+    `🔧 รถ: ${newBooking.submodel} (${newBooking.plate || 'ไม่ระบุทะเบียน'})`,
+    `🛠️ บริการ: ${newBooking.serviceNames.join(', ')}`,
+    `👤 ลูกค้า: ${newBooking.customerName} (${newBooking.customerPhone})`
+  ];
+  if (newBooking.depositRef) msgLines.push(`💳 มัดจำ/สลิป: ${newBooking.depositRef}`);
+  if (newBooking.note) msgLines.push(`📝 หมายเหตุ: ${newBooking.note}`);
+  sendTelegramNotification(shopState, msgLines.join('\n')).catch(() => {});
+  sendNtfyNotification(shopState, `New Queue ${newBooking.id}`, `${newBooking.date} ${newBooking.time} | ${newBooking.submodel} | ${newBooking.customerName} (${newBooking.customerPhone})`).catch(() => {});
+
   res.status(201).json({ booking: newBooking });
 });
 
@@ -401,6 +539,14 @@ app.post('/api/bookings/:id/cancel', async (req, res) => {
 
   target.status = 'cancelled';
   await writeBooking(target);
+
+  const shopState = await readShopState();
+  sendTelegramNotification(
+    shopState,
+    `❌ <b>ลูกค้ายกเลิกคิว ${target.id}</b>\n📅 ${target.date} เวลา ${target.time} น.\n👤 ${target.customerName} (${target.submodel})`
+  ).catch(() => {});
+  sendNtfyNotification(shopState, `Cancelled ${target.id}`, `${target.date} ${target.time} | ${target.customerName}`).catch(() => {});
+
   res.json({ booking: sanitizePublicBooking(target) });
 });
 
@@ -413,14 +559,40 @@ app.post('/api/admin/login', (req, res) => {
 });
 
 app.patch('/api/admin/shop-state', requireAdmin, async (req, res) => {
-  const current = await readShopState();
-  const { bookingOpen, closedDates } = req.body || {};
-  const next = {
-    bookingOpen: typeof bookingOpen === 'boolean' ? bookingOpen : current.bookingOpen,
-    closedDates: Array.isArray(closedDates) ? closedDates : current.closedDates
-  };
-  const saved = await writeShopState(next);
+  const saved = await writeShopState(req.body || {});
   res.json({ shopState: saved });
+});
+
+app.post('/api/admin/test-ntfy', requireAdmin, async (req, res) => {
+  const shopState = await readShopState();
+  const topic = (req.body?.ntfyTopic || shopState.ntfyTopic || '').trim();
+  if (!topic) return res.status(400).json({ error: 'กรุณาใส่ชื่อช่อง ntfy ก่อนครับ' });
+  const result = await sendNtfyNotification({ ntfyTopic: topic }, 'BangJames Queue Test', 'ทดสอบแจ้งเตือนอู่บังเจมส์สำเร็จ! พร้อมรับคิวแล้ว');
+  if (!result.sent) return res.status(400).json({ error: 'ส่งแจ้งเตือนไม่สำเร็จ' });
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/test-telegram', requireAdmin, async (req, res) => {
+  const shopState = await readShopState();
+  const override = {
+    ...shopState,
+    telegramBotToken: req.body?.telegramBotToken || shopState.telegramBotToken,
+    telegramChatId: req.body?.telegramChatId || shopState.telegramChatId
+  };
+  const result = await sendTelegramNotification(override, '✅ ทดสอบระบบแจ้งเตือนอู่บังเจมส์ รีแมพ & เซอร์วิส สำเร็จ!');
+  if (!result.sent) {
+    return res.status(400).json({ error: 'ส่งข้อความไม่สำเร็จ กรุณาตรวจสอบ Bot Token และ Chat ID' });
+  }
+  res.json({ ok: true });
+});
+
+app.patch('/api/admin/catalog', requireAdmin, async (req, res) => {
+  const { bikeModels, services } = req.body || {};
+  if (!Array.isArray(bikeModels) || !Array.isArray(services)) {
+    return res.status(400).json({ error: 'ข้อมูลรุ่นรถและบริการไม่ถูกต้อง' });
+  }
+  const saved = await writeCatalog({ bikeModels, services });
+  res.json({ catalog: saved });
 });
 
 app.post('/api/admin/bookings', requireAdmin, async (req, res) => {
@@ -441,6 +613,10 @@ app.post('/api/admin/bookings', requireAdmin, async (req, res) => {
   const allowedPay = new Set(['', 'cash', 'transfer']);
   const paymentMethod = allowedPay.has(b.paymentMethod) ? b.paymentMethod : '';
 
+  const mileage = b.mileage ? Math.max(0, Math.round(Number(b.mileage) || 0)) : null;
+  const nextServiceKm = b.nextServiceKm ? Math.max(0, Math.round(Number(b.nextServiceKm) || 0)) : 3000;
+  const nextServiceMileage = mileage !== null && nextServiceKm > 0 ? mileage + nextServiceKm : null;
+
   const newBooking = {
     id: nextId,
     modelId: String(b.modelId),
@@ -452,6 +628,9 @@ app.post('/api/admin/bookings', requireAdmin, async (req, res) => {
     extraNote: String(b.extraNote || '').trim(),
     paymentMethod,
     specNote: String(b.specNote || '').trim(),
+    mileage,
+    nextServiceMileage,
+    depositRef: '',
     totalDuration: Number(b.totalDuration) || 45,
     date: String(b.date || bkk.date),
     time: String(b.time || bkk.time),
@@ -470,7 +649,7 @@ app.post('/api/admin/bookings', requireAdmin, async (req, res) => {
 
 app.patch('/api/bookings/:id/status', requireAdmin, async (req, res) => {
   const { id } = req.params;
-  const { status, extraFee, extraNote, paymentMethod, specNote } = req.body || {};
+  const { status, extraFee, extraNote, paymentMethod, specNote, mileage, nextServiceKm } = req.body || {};
   const allowed = new Set(['waiting', 'in_progress', 'done', 'cancelled']);
   if (!allowed.has(status)) {
     return res.status(400).json({ error: 'สถานะไม่ถูกต้อง' });
@@ -485,19 +664,19 @@ app.patch('/api/bookings/:id/status', requireAdmin, async (req, res) => {
   target.status = status;
   if (extraFee !== undefined) {
     const parsedFee = Number(extraFee);
-    if (Number.isFinite(parsedFee) && parsedFee >= 0) {
-      target.extraFee = Math.round(parsedFee);
-    }
+    if (Number.isFinite(parsedFee) && parsedFee >= 0) target.extraFee = Math.round(parsedFee);
   }
-  if (extraNote !== undefined) {
-    target.extraNote = String(extraNote || '').trim();
-  }
+  if (extraNote !== undefined) target.extraNote = String(extraNote || '').trim();
   if (paymentMethod !== undefined) {
     const allowedPay = new Set(['', 'cash', 'transfer']);
     if (allowedPay.has(paymentMethod)) target.paymentMethod = paymentMethod;
   }
-  if (specNote !== undefined) {
-    target.specNote = String(specNote || '').trim();
+  if (specNote !== undefined) target.specNote = String(specNote || '').trim();
+  if (mileage !== undefined && mileage !== '' && mileage !== null) {
+    const mVal = Math.max(0, Math.round(Number(mileage) || 0));
+    const interval = Math.max(0, Math.round(Number(nextServiceKm) || 3000));
+    target.mileage = mVal;
+    target.nextServiceMileage = interval > 0 ? mVal + interval : null;
   }
 
   await writeBooking(target);
@@ -524,9 +703,7 @@ app.patch('/api/bookings/:id/extra', requireAdmin, async (req, res) => {
     const allowedPay = new Set(['', 'cash', 'transfer']);
     if (allowedPay.has(paymentMethod)) target.paymentMethod = paymentMethod;
   }
-  if (specNote !== undefined) {
-    target.specNote = String(specNote || '').trim();
-  }
+  if (specNote !== undefined) target.specNote = String(specNote || '').trim();
 
   await writeBooking(target);
   res.json({ booking: target });
