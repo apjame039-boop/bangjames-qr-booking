@@ -48,6 +48,7 @@ function defaultShopState() {
     bookingOpen: true,
     closedDates: [],
     maxActivePerPhone: 2,
+    blockedPhones: [],
     telegramBotToken: process.env.TELEGRAM_BOT_TOKEN || '',
     telegramChatId: process.env.TELEGRAM_CHAT_ID || '',
     ntfyTopic: process.env.NTFY_TOPIC || '',
@@ -231,6 +232,7 @@ async function writeShopState(nextState) {
     bookingOpen: nextState.bookingOpen !== undefined ? Boolean(nextState.bookingOpen) : current.bookingOpen,
     closedDates: Array.isArray(nextState.closedDates) ? Array.from(new Set(nextState.closedDates.map(String))).sort() : current.closedDates,
     maxActivePerPhone: Math.max(1, Math.min(10, Number(nextState.maxActivePerPhone ?? current.maxActivePerPhone) || 2)),
+    blockedPhones: Array.isArray(nextState.blockedPhones) ? Array.from(new Set(nextState.blockedPhones.map(normalizeDigits).filter(Boolean))) : (current.blockedPhones || []),
     depositAmount: Math.max(0, Math.round(Number(nextState.depositAmount ?? current.depositAmount) || 0))
   };
   if (!pgPool) {
@@ -368,6 +370,47 @@ function sanitizePublicBooking(b) {
   };
 }
 
+const ipCooldownMap = new Map();
+const ipDailyMap = new Map();
+
+function getClientIp(req) {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.trim()) return fwd.split(',')[0].trim();
+  return req.ip || req.socket?.remoteAddress || 'unknown';
+}
+
+function isValidThaiPhone(phone) {
+  const d = normalizeDigits(phone);
+  if (d.length < 9 || d.length > 10) return false;
+  if (!/^0[2689]\d{7,8}$/.test(d)) return false;
+  if (/^(\d)\1+$/.test(d)) return false;
+  if (d === '0123456789' || d === '0987654321') return false;
+  return true;
+}
+
+function createMathChallenge() {
+  const a = Math.floor(Math.random() * 8) + 2;
+  const b = Math.floor(Math.random() * 8) + 1;
+  const exp = Date.now() + 15 * 60 * 1000;
+  const payload = Buffer.from(JSON.stringify({ ans: a + b, exp })).toString('base64url');
+  const sig = crypto.createHmac('sha256', TOKEN_SECRET).update(payload).digest('base64url');
+  return { question: `${a} + ${b} = ?`, token: `${payload}.${sig}` };
+}
+
+function verifyMathChallenge(token, userAnswer) {
+  if (!token || !token.includes('.')) return false;
+  const [payload, sig] = token.split('.');
+  const expected = crypto.createHmac('sha256', TOKEN_SECRET).update(payload).digest('base64url');
+  try {
+    if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return false;
+    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf-8'));
+    if (Date.now() > data.exp) return false;
+    return Number(userAnswer) === Number(data.ans);
+  } catch {
+    return false;
+  }
+}
+
 function createAdminToken(email) {
   const payload = Buffer.from(JSON.stringify({ email, iat: Date.now() })).toString('base64url');
   const sig = crypto.createHmac('sha256', TOKEN_SECRET).update(payload).digest('base64url');
@@ -400,6 +443,10 @@ function requireAdmin(req, res, next) {
 
 app.get('/api/health', (req, res) => {
   res.json({ ok: true, db: pgPool ? 'postgres' : 'json', timestamp: new Date().toISOString() });
+});
+
+app.get('/api/challenge', (req, res) => {
+  res.json(createMathChallenge());
 });
 
 app.get('/api/config', async (req, res) => {
@@ -447,10 +494,33 @@ app.post('/api/bookings', async (req, res) => {
     return res.status(400).json({ error: 'ช่วงเวลานี้เลยเวลาแล้ว กรุณาเลือกรอบเวลาถัดไป' });
   }
 
+  if (!isValidThaiPhone(b.customerPhone)) {
+    return res.status(400).json({ error: 'กรุณากรอกเบอร์โทรศัพท์มือถือให้ถูกต้อง (10 หลัก เช่น 0812345678)' });
+  }
+
+  if (!verifyMathChallenge(b.challengeToken, b.challengeAnswer)) {
+    return res.status(400).json({ error: 'คำตอบยืนยันตัวตนไม่ถูกต้อง กรุณาลองใหม่' });
+  }
+
+  const phoneDigits = normalizeDigits(b.customerPhone);
+  if ((shopState.blockedPhones || []).includes(phoneDigits)) {
+    return res.status(403).json({ error: 'เบอร์โทรศัพท์นี้ถูกระงับการจองชั่วคราว กรุณาติดต่อทางร้านโดยตรง' });
+  }
+
+  const clientIp = getClientIp(req);
+  const lastHit = ipCooldownMap.get(clientIp) || 0;
+  if (Date.now() - lastHit < 60 * 1000) {
+    return res.status(429).json({ error: 'กรุณารอ 1 นาทีก่อนส่งรายการจองใหม่อีกครั้ง' });
+  }
+  const dayKey = `${clientIp}:${bkk.date}`;
+  const dayCount = ipDailyMap.get(dayKey) || 0;
+  if (dayCount >= 3) {
+    return res.status(429).json({ error: 'อุปกรณ์นี้ส่งคำขอจองครบโควตาต่อวันแล้ว กรุณาติดต่อร้านโดยตรง' });
+  }
+
   const bookings = await readBookings();
 
   // Anti-spam: limit active bookings per phone number
-  const phoneDigits = normalizeDigits(b.customerPhone);
   const maxPerPhone = shopState.maxActivePerPhone || 2;
   if (phoneDigits.length >= 9) {
     const activeCount = bookings.filter(x =>
@@ -500,6 +570,8 @@ app.post('/api/bookings', async (req, res) => {
   };
 
   await writeBooking(newBooking);
+  ipCooldownMap.set(clientIp, Date.now());
+  ipDailyMap.set(dayKey, dayCount + 1);
 
   // Fire-and-forget Telegram notification
   const msgLines = [
@@ -556,6 +628,26 @@ app.post('/api/admin/login', (req, res) => {
     return res.json({ token: createAdminToken(ADMIN_EMAIL), email: ADMIN_EMAIL });
   }
   return res.status(401).json({ error: 'อีเมลหรือรหัสผ่านไม่ถูกต้อง' });
+});
+
+app.post('/api/admin/block-phone', requireAdmin, async (req, res) => {
+  const { phone, bookingId } = req.body || {};
+  const digits = normalizeDigits(phone);
+  if (!digits) return res.status(400).json({ error: 'ไม่พบเบอร์โทรศัพท์' });
+
+  const shopState = await readShopState();
+  const nextBlocked = Array.from(new Set([...(shopState.blockedPhones || []), digits]));
+  const savedState = await writeShopState({ blockedPhones: nextBlocked });
+
+  if (bookingId) {
+    const bookings = await readBookings();
+    const target = bookings.find(x => x.id === bookingId);
+    if (target && target.status !== 'done') {
+      target.status = 'cancelled';
+      await writeBooking(target);
+    }
+  }
+  res.json({ shopState: savedState });
 });
 
 app.patch('/api/admin/shop-state', requireAdmin, async (req, res) => {

@@ -223,6 +223,17 @@
               </div>
             </div>
 
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                <i data-lucide="shield-check" class="w-4 h-4 text-emerald-600"></i>
+                <span>ป้องกันจองเล่น: <strong id="math-challenge-question" class="text-orange-600">...</strong></span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <input id="cust-challenge-answer" type="number" required class="w-20 px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold text-center bg-white focus:outline-none focus:ring-2 focus:ring-orange-500" placeholder="คำตอบ" />
+                <button type="button" id="btn-refresh-challenge" class="px-2 py-1.5 rounded-lg bg-white border border-slate-300 text-[11px] text-slate-600 hover:bg-slate-100">เปลี่ยน</button>
+              </div>
+            </div>
+
             <button type="submit" class="w-full bg-orange-600 hover:bg-orange-700 active:scale-[0.99] text-white font-bold py-3.5 px-6 rounded-xl shadow-md shadow-orange-600/20 flex items-center justify-center gap-2 transition text-sm sm:text-base">
               <i data-lucide="check-circle-2" class="w-5 h-5"></i>
               <span>ยืนยันจองคิวและรับบัตรคิว QR</span>
@@ -383,6 +394,7 @@
                   <input id="set-max-per-phone" type="number" min="1" max="10" value="2" class="w-16 px-2 py-1 rounded-lg border border-slate-300 bg-white" />
                   <button type="button" id="btn-test-tg" class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-semibold">ทดสอบ Telegram</button>
                 </div>
+                <div class="pt-2 border-t border-slate-200/80 space-y-1"><p class="font-semibold text-slate-700">เบอร์ที่ถูกบล็อก (กันจองป่วน):</p><div id="admin-blocked-phones-list" class="flex flex-wrap gap-1.5"></div></div>
               </div>
 
               <div class="space-y-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
@@ -1094,6 +1106,26 @@
           } catch (e) {}
         }
       }
+    }
+
+    let currentChallengeToken = '';
+    async function loadMathChallenge() {
+      const qEl = document.getElementById('math-challenge-question');
+      const aEl = document.getElementById('cust-challenge-answer');
+      if (aEl) aEl.value = '';
+      if (!IS_SERVER_MODE) {
+        if (qEl) qEl.textContent = '2 + 3 = ?';
+        currentChallengeToken = 'local';
+        return;
+      }
+      try {
+        const res = await fetch('/api/challenge', { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          if (qEl) qEl.textContent = data.question;
+          currentChallengeToken = data.token;
+        }
+      } catch (e) {}
     }
 
     async function syncBookingsFromServer() {
@@ -1914,6 +1946,27 @@
         `).join('');
       }
 
+      const bpEl = document.getElementById('admin-blocked-phones-list');
+      if (bpEl) {
+        const bps = state.shopState.blockedPhones || [];
+        if (bps.length === 0) {
+          bpEl.innerHTML = '<span class="text-[11px] text-slate-400">ยังไม่มีเบอร์ที่ถูกบล็อก</span>';
+        } else {
+          bpEl.innerHTML = bps.map(p => `
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-semibold text-[11px]">
+              ${p}
+              <button type="button" data-unblock-phone="${p}" class="font-bold hover:text-rose-950 ml-1">&times;</button>
+            </span>
+          `).join('');
+          bpEl.querySelectorAll('[data-unblock-phone]').forEach(ub => {
+            ub.addEventListener('click', async () => {
+              const targetP = ub.getAttribute('data-unblock-phone');
+              const nextBlocked = (state.shopState.blockedPhones || []).filter(x => x !== targetP);
+              await updateShopStateOnServer({ blockedPhones: nextBlocked });
+            });
+          });
+        }
+      }
       const list = document.getElementById('admin-closed-dates-list');
       if (list) {
         const dates = state.shopState.closedDates || [];
@@ -2055,11 +2108,30 @@
               <button type="button" data-set-status="${b.id}:done" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-emerald-50 hover:bg-emerald-100 text-emerald-700">ทำเสร็จแล้ว</button>
               <button type="button" data-set-status="${b.id}:waiting" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-amber-50 hover:bg-amber-100 text-amber-700">กลับเป็นรอคิว</button>
               ${b.status === 'done' ? `<button type="button" data-admin-receipt="${b.id}" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-indigo-50 hover:bg-indigo-100 text-indigo-700">ใบเสร็จ</button>` : ''}
+              ${b.customerPhone && b.customerPhone !== 'หน้าร้าน' ? `<button type="button" data-block-phone="${b.id}:${b.customerPhone}" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-rose-50 hover:bg-rose-100 text-rose-700">บล็อกเบอร์ป่วน</button>` : ''}
               <button type="button" data-set-status="${b.id}:cancelled" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-600 ml-auto">ยกเลิกคิว</button>
             </div>
           </div>
         `;
       }).join('');
+
+      listEl.querySelectorAll('[data-block-phone]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const [bookingId, phone] = btn.getAttribute('data-block-phone').split(':');
+          if (!confirm(`ต้องการบล็อกเบอร์ ${phone} และยกเลิกคิว ${bookingId} ใช่ไหม?`)) return;
+          if (IS_SERVER_MODE) {
+            const res = await fetch('/api/admin/block-phone', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${state.adminToken}` },
+              body: JSON.stringify({ phone, bookingId })
+            });
+            if (res.ok) {
+              await syncBookingsFromServer();
+              showToast(`บล็อกเบอร์ ${phone} เรียบร้อย`);
+            }
+          }
+        });
+      });
 
       listEl.querySelectorAll('[data-admin-receipt]').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -2250,6 +2322,8 @@
         });
       }
 
+      loadMathChallenge();
+      document.getElementById('btn-refresh-challenge').addEventListener('click', loadMathChallenge);
       if (IS_SERVER_MODE) {
         syncBookingsFromServer();
         setInterval(syncBookingsFromServer, 15000);
@@ -2306,7 +2380,9 @@
           customerPhone: document.getElementById('cust-phone').value.trim(),
           plate: document.getElementById('cust-plate').value.trim(),
           note: document.getElementById('cust-note').value.trim(),
-          depositRef: (document.getElementById('cust-deposit-ref') ? document.getElementById('cust-deposit-ref').value.trim() : '')
+          depositRef: (document.getElementById('cust-deposit-ref') ? document.getElementById('cust-deposit-ref').value.trim() : ''),
+          challengeToken: currentChallengeToken,
+          challengeAnswer: document.getElementById('cust-challenge-answer').value.trim()
         };
 
         let createdBooking = null;
@@ -2341,6 +2417,7 @@
         state.bookings.push(createdBooking);
         saveBookings();
         e.target.reset();
+        loadMathChallenge();
         renderDateAndTime();
         openTicketModal(createdBooking);
       });
