@@ -685,6 +685,46 @@
     </div>
   </div>
 
+  <!-- Modal: Admin Reschedule Booking -->
+  <div id="admin-reschedule-modal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="font-bold text-base text-slate-900">เลื่อนวัน / เวลาคิว</h3>
+          <p id="admin-reschedule-queue-label" class="text-xs text-slate-500 mt-0.5"></p>
+        </div>
+        <button type="button" id="btn-close-reschedule-modal" class="p-1.5 rounded-full hover:bg-slate-100 text-slate-500">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <form id="admin-reschedule-form" class="space-y-3 text-xs">
+        <input type="hidden" id="admin-reschedule-booking-id" />
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">วันที่ใหม่ *</label>
+          <input id="admin-reschedule-date" type="date" required class="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">เวลาใหม่ *</label>
+          <select id="admin-reschedule-time" required class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500">
+            <option value="13:00">13:00 น.</option>
+            <option value="14:00">14:00 น.</option>
+            <option value="15:00">15:00 น.</option>
+            <option value="16:00">16:00 น.</option>
+            <option value="17:00">17:00 น.</option>
+            <option value="18:00">18:00 น.</option>
+            <option value="19:00">19:00 น.</option>
+            <option value="20:00">20:00 น.</option>
+            <option value="21:00">21:00 น.</option>
+            <option value="22:00">22:00 น.</option>
+          </select>
+        </div>
+        <button type="submit" class="w-full bg-sky-600 hover:bg-sky-700 text-white font-bold py-2.5 rounded-xl text-sm transition shadow-sm">
+          บันทึกวัน/เวลาใหม่
+        </button>
+      </form>
+    </div>
+  </div>
+
   <!-- Modal: Admin Walk-in Booking -->
   <div id="admin-walkin-modal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
@@ -2128,7 +2168,9 @@
               <button type="button" data-set-status="${b.id}:waiting" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-amber-50 hover:bg-amber-100 text-amber-700">กลับเป็นรอคิว</button>
               ${b.status === 'done' ? `<button type="button" data-admin-receipt="${b.id}" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-indigo-50 hover:bg-indigo-100 text-indigo-700">ใบเสร็จ</button>` : ''}
               ${b.customerPhone && b.customerPhone !== 'หน้าร้าน' ? `<button type="button" data-block-phone="${b.id}:${b.customerPhone}" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-rose-50 hover:bg-rose-100 text-rose-700">บล็อกเบอร์ป่วน</button>` : ''}
+              <button type="button" data-reschedule-booking="${b.id}" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-sky-50 hover:bg-sky-100 text-sky-700">เลื่อนวัน/เวลา</button>
               <button type="button" data-set-status="${b.id}:cancelled" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-600 ml-auto">ยกเลิกคิว</button>
+              <button type="button" data-delete-booking="${b.id}" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-red-50 hover:bg-red-100 text-red-700">ลบคิว</button>
             </div>
           </div>
         `;
@@ -2149,6 +2191,55 @@
               showToast(`บล็อกเบอร์ ${phone} เรียบร้อย`);
             }
           }
+        });
+      });
+
+      listEl.querySelectorAll('[data-reschedule-booking]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.getAttribute('data-reschedule-booking');
+          const b = state.bookings.find(x => x.id === id);
+          if (!b) return;
+          document.getElementById('admin-reschedule-booking-id').value = b.id;
+          document.getElementById('admin-reschedule-queue-label').textContent = `${b.id} • ${b.customerName} (${b.submodel})`;
+          document.getElementById('admin-reschedule-date').value = b.date || '';
+          document.getElementById('admin-reschedule-time').value = b.time || '13:00';
+          document.getElementById('admin-reschedule-modal').classList.remove('hidden');
+        });
+      });
+
+      listEl.querySelectorAll('[data-delete-booking]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const id = btn.getAttribute('data-delete-booking');
+          const b = state.bookings.find(x => x.id === id);
+          if (!confirm(`ต้องการลบคิว ${id}${b ? ` (${b.customerName})` : ''} ออกจากระบบถาวรใช่ไหม?`)) return;
+          if (IS_SERVER_MODE) {
+            try {
+              const res = await fetch(`/api/bookings/${encodeURIComponent(id)}`, {
+                method: 'DELETE',
+                headers: { 'Authorization': `Bearer ${state.adminToken}` }
+              });
+              if (res.status === 401) {
+                state.adminLoggedIn = false;
+                state.adminToken = '';
+                try { localStorage.removeItem(STORAGE_KEY_ADMIN_TOKEN); } catch (e) {}
+                renderAdminTab();
+                showToast('เซสชันหมดอายุ กรุณาเข้าสู่ระบบแอดมินใหม่');
+                return;
+              }
+              if (!res.ok) {
+                showToast('ไม่สามารถลบคิวได้');
+                return;
+              }
+            } catch (e) {
+              showToast('เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ');
+              return;
+            }
+          }
+          state.bookings = state.bookings.filter(x => x.id !== id);
+          saveBookings();
+          renderAdminTab();
+          renderPublicStatusTab();
+          showToast(`ลบคิว ${id} เรียบร้อยแล้ว`);
         });
       });
 
@@ -2731,6 +2822,56 @@
 
       document.getElementById('btn-close-done-modal').addEventListener('click', () => {
         document.getElementById('admin-done-modal').classList.add('hidden');
+      });
+
+      document.getElementById('btn-close-reschedule-modal').addEventListener('click', () => {
+        document.getElementById('admin-reschedule-modal').classList.add('hidden');
+      });
+      document.getElementById('admin-reschedule-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const id = document.getElementById('admin-reschedule-booking-id').value;
+        const date = document.getElementById('admin-reschedule-date').value;
+        const time = document.getElementById('admin-reschedule-time').value;
+        if (!id || !date || !time) return;
+        if (IS_SERVER_MODE) {
+          try {
+            const res = await fetch(`/api/bookings/${encodeURIComponent(id)}/reschedule`, {
+              method: 'PATCH',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${state.adminToken}`
+              },
+              body: JSON.stringify({ date, time })
+            });
+            if (res.status === 401) {
+              document.getElementById('admin-reschedule-modal').classList.add('hidden');
+              state.adminLoggedIn = false;
+              state.adminToken = '';
+              try { localStorage.removeItem(STORAGE_KEY_ADMIN_TOKEN); } catch (err) {}
+              renderAdminTab();
+              showToast('เซสชันหมดอายุ กรุณาเข้าสู่ระบบแอดมินใหม่');
+              return;
+            }
+            if (!res.ok) {
+              const errData = await res.json().catch(() => ({}));
+              showToast(errData.error || 'ไม่สามารถเลื่อนวัน/เวลาคิวได้');
+              return;
+            }
+          } catch (err) {
+            showToast('เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ');
+            return;
+          }
+        }
+        const booking = state.bookings.find(x => x.id === id);
+        if (booking) {
+          booking.date = date;
+          booking.time = time;
+          saveBookings();
+          renderAdminTab();
+          renderPublicStatusTab();
+          showToast(`เลื่อนคิว ${id} เป็น ${date} เวลา ${time} น. แล้ว`);
+        }
+        document.getElementById('admin-reschedule-modal').classList.add('hidden');
       });
 
       document.getElementById('admin-done-form').addEventListener('submit', async (e) => {

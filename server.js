@@ -207,6 +207,18 @@ async function writeBooking(booking) {
   );
 }
 
+async function deleteBookingById(id) {
+  if (!pgPool) {
+    const all = await readBookings();
+    const next = all.filter(x => x.id !== id);
+    const tmpFile = DATA_FILE + '.tmp';
+    fs.writeFileSync(tmpFile, JSON.stringify(next, null, 2), 'utf-8');
+    fs.renameSync(tmpFile, DATA_FILE);
+    return;
+  }
+  await pgPool.query('DELETE FROM bookings WHERE id = $1', [id]);
+}
+
 async function readShopState() {
   const def = defaultShopState();
   if (!pgPool) {
@@ -799,6 +811,35 @@ app.patch('/api/bookings/:id/extra', requireAdmin, async (req, res) => {
 
   await writeBooking(target);
   res.json({ booking: target });
+});
+
+
+app.patch('/api/bookings/:id/reschedule', requireAdmin, async (req, res) => {
+  const { id } = req.params;
+  const { date, time } = req.body || {};
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) || !/^\d{2}:\d{2}$/.test(String(time || ''))) {
+    return res.status(400).json({ error: 'รูปแบบวันหรือเวลาไม่ถูกต้อง' });
+  }
+  const bookings = await readBookings();
+  const target = bookings.find(x => x.id === id);
+  if (!target) {
+    return res.status(404).json({ error: 'ไม่พบคิวที่ระบุ' });
+  }
+  target.date = String(date);
+  target.time = String(time);
+  await writeBooking(target);
+  res.json({ booking: target });
+});
+
+app.delete('/api/bookings/:id', requireAdmin, async (req, res) => {
+  const { id } = req.params;
+  const bookings = await readBookings();
+  const target = bookings.find(x => x.id === id);
+  if (!target) {
+    return res.status(404).json({ error: 'ไม่พบคิวที่ระบุ' });
+  }
+  await deleteBookingById(id);
+  res.json({ ok: true, deletedId: id });
 });
 
 app.get('*', (req, res) => {
