@@ -2157,10 +2157,14 @@
               </div>
             </div>
             <div class="bg-slate-50 rounded-lg p-2.5 border border-slate-200/80 flex flex-wrap items-center gap-2">
-              <span class="text-[11px] font-semibold text-slate-600">ค่าใช้จ่ายเพิ่ม (฿):</span>
-              <input type="number" min="0" step="1" value="${Number(b.extraFee) || 0}" data-extra-fee-input="${b.id}" class="w-24 px-2 py-1 rounded-lg border border-slate-300 text-xs font-semibold bg-white" placeholder="0" />
-              <input type="text" value="${(b.extraNote || '').replace(/"/g, '&quot;')}" data-extra-note-input="${b.id}" class="flex-1 min-w-[140px] px-2 py-1 rounded-lg border border-slate-300 text-xs bg-white" placeholder="รายละเอียด เช่น อะไหล่/จูนเพิ่ม" />
-              <button type="button" data-save-extra="${b.id}" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-orange-600 hover:bg-orange-700 text-white transition">บันทึกยอด</button>
+              <label class="text-[11px] font-semibold text-slate-600 flex items-center gap-1">ค่าบริการ (฿):
+                <input type="number" min="0" step="1" value="${Number(b.totalPrice) || 0}" data-base-price-input="${b.id}" class="w-24 px-2 py-1 rounded-lg border border-slate-300 text-xs font-semibold bg-white text-slate-900" placeholder="0" />
+              </label>
+              <label class="text-[11px] font-semibold text-slate-600 flex items-center gap-1">เพิ่มเติม (฿):
+                <input type="number" min="0" step="1" value="${Number(b.extraFee) || 0}" data-extra-fee-input="${b.id}" class="w-20 px-2 py-1 rounded-lg border border-slate-300 text-xs font-semibold bg-white text-orange-600" placeholder="0" />
+              </label>
+              <input type="text" value="${(b.extraNote || '').replace(/"/g, '&quot;')}" data-extra-note-input="${b.id}" class="flex-1 min-w-[130px] px-2 py-1 rounded-lg border border-slate-300 text-xs bg-white" placeholder="รายละเอียด เช่น อะไหล่/ส่วนลด" />
+              <button type="button" data-save-extra="${b.id}" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-orange-600 hover:bg-orange-700 text-white transition">บันทึกราคา</button>
             </div>
             <div class="flex flex-wrap gap-1.5 pt-2 border-t border-slate-100">
               <button type="button" data-set-status="${b.id}:in_progress" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-blue-50 hover:bg-blue-100 text-blue-700">รับรถ/กำลังทำ</button>
@@ -2253,8 +2257,10 @@
       listEl.querySelectorAll('[data-save-extra]').forEach(btn => {
         btn.addEventListener('click', async () => {
           const id = btn.getAttribute('data-save-extra');
+          const baseInput = listEl.querySelector(`[data-base-price-input="${id}"]`);
           const feeInput = listEl.querySelector(`[data-extra-fee-input="${id}"]`);
           const noteInput = listEl.querySelector(`[data-extra-note-input="${id}"]`);
+          const totalPrice = Math.max(0, Math.round(Number(baseInput ? baseInput.value : 0) || 0));
           const extraFee = Math.max(0, Math.round(Number(feeInput ? feeInput.value : 0) || 0));
           const extraNote = noteInput ? noteInput.value.trim() : '';
 
@@ -2266,7 +2272,7 @@
                   'Content-Type': 'application/json',
                   'Authorization': `Bearer ${state.adminToken}`
                 },
-                body: JSON.stringify({ extraFee, extraNote })
+                body: JSON.stringify({ totalPrice, extraFee, extraNote })
               });
               if (res.status === 401) {
                 state.adminLoggedIn = false;
@@ -2288,12 +2294,13 @@
 
           const booking = state.bookings.find(x => x.id === id);
           if (booking) {
+            booking.totalPrice = totalPrice;
             booking.extraFee = extraFee;
             booking.extraNote = extraNote;
             saveBookings();
             renderAdminTab();
             renderPublicStatusTab();
-            showToast(`บันทึกค่าใช้จ่ายเพิ่มคิว ${id} เรียบร้อย`);
+            showToast(`บันทึกราคาคิว ${id} (รวม ฿${(totalPrice + extraFee).toLocaleString()}) เรียบร้อย`);
           }
         });
       });

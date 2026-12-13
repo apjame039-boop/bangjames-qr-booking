@@ -789,10 +789,17 @@ app.patch('/api/bookings/:id/status', requireAdmin, async (req, res) => {
 
 app.patch('/api/bookings/:id/extra', requireAdmin, async (req, res) => {
   const { id } = req.params;
-  const { extraFee, extraNote, paymentMethod, specNote } = req.body || {};
+  const { totalPrice, extraFee, extraNote, paymentMethod, specNote } = req.body || {};
   const parsedFee = Number(extraFee);
   if (!Number.isFinite(parsedFee) || parsedFee < 0) {
     return res.status(400).json({ error: 'ยอดค่าใช้จ่ายเพิ่มเติมต้องเป็นตัวเลขตั้งแต่ 0 ขึ้นไป' });
+  }
+  let parsedTotal = null;
+  if (totalPrice !== undefined && totalPrice !== null && totalPrice !== '') {
+    parsedTotal = Number(totalPrice);
+    if (!Number.isFinite(parsedTotal) || parsedTotal < 0) {
+      return res.status(400).json({ error: 'ค่าบริการต้องเป็นตัวเลขตั้งแต่ 0 ขึ้นไป' });
+    }
   }
 
   const bookings = await readBookings();
@@ -801,6 +808,9 @@ app.patch('/api/bookings/:id/extra', requireAdmin, async (req, res) => {
     return res.status(404).json({ error: 'ไม่พบคิวที่ระบุ' });
   }
 
+  if (parsedTotal !== null) {
+    target.totalPrice = Math.round(parsedTotal);
+  }
   target.extraFee = Math.round(parsedFee);
   target.extraNote = String(extraNote || '').trim();
   if (paymentMethod !== undefined) {
