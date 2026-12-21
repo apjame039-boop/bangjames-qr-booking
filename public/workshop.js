@@ -630,6 +630,31 @@
       </div>`;
   }
 
+  function buildInvRowsHtml(list) {
+    if (!list.length) return '<tr><td colspan="8" class="p-4 text-center text-slate-500">ไม่พบรายการที่ค้นหา</td></tr>';
+    return list.map((i, idx) => `
+      <tr class="${ws.editingInvId === i.id ? 'bg-amber-100/70' : (i.category !== 'labor' && i.stock <= i.minStock ? 'bg-amber-50' : (idx % 2 ? 'bg-slate-50/60' : 'bg-white'))}">
+        <td class="p-2 font-bold text-slate-700">${esc(i.sku || i.id)}</td>
+        <td class="p-2 font-semibold">${esc(i.name)}</td>
+        <td class="p-2 text-center">${catLabel(i.category)}</td>
+        <td class="p-2 text-right font-extrabold">฿${fmt(i.sellPrice)}</td>
+        <td class="p-2 text-right text-slate-600">฿${fmt(i.costPrice)}</td>
+        <td class="p-2 text-center font-extrabold ${i.category !== 'labor' && i.stock <= i.minStock ? 'text-red-600' : 'text-slate-900'}">
+          ${i.category === 'labor' ? '∞' : `
+            <div class="inline-flex items-center gap-1">
+              <button type="button" data-ws-adj-inv="${esc(i.id)}" data-ws-adj-delta="-1" class="w-5 h-5 rounded bg-slate-200 hover:bg-slate-300 text-slate-800 font-extrabold leading-none">−</button>
+              <span class="min-w-[44px]">${i.stock} ${esc(i.unit)}</span>
+              <button type="button" data-ws-adj-inv="${esc(i.id)}" data-ws-adj-delta="1" class="w-5 h-5 rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-extrabold leading-none">+</button>
+            </div>`}
+        </td>
+        <td class="p-2 text-center text-slate-500">${i.category === 'labor' ? '-' : i.minStock}</td>
+        <td class="p-2 text-center whitespace-nowrap">
+          <button type="button" data-ws-edit-inv="${esc(i.id)}" class="text-orange-600 font-bold mr-2">แก้ไข</button>
+          <button type="button" data-ws-del-inv="${esc(i.id)}" class="text-red-600 font-bold">ลบ</button>
+        </td>
+      </tr>`).join('');
+  }
+
   function renderInventory() {
     const lowCnt = ws.inventory.filter(i => i.category !== 'labor' && i.stock <= i.minStock).length;
     const stockVal = getStockValue();
@@ -665,28 +690,8 @@
         <div class="overflow-x-auto rounded-lg border border-slate-200 text-xs">
           <table class="w-full border-collapse">
             <thead><tr class="ws-bg-teal text-white"><th class="p-2 text-left">รหัส</th><th class="p-2 text-left">ชื่อรายการ</th><th class="p-2">หมวด</th><th class="p-2 text-right">ราคาขาย</th><th class="p-2 text-right">ต้นทุน</th><th class="p-2 text-center">คงเหลือ</th><th class="p-2 text-center">จุดสั่งซื้อ</th><th class="p-2">จัดการ</th></tr></thead>
-            <tbody class="divide-y divide-slate-100">
-              ${list.map((i, idx) => `
-                <tr class="${ws.editingInvId === i.id ? 'bg-amber-100/70' : (i.category !== 'labor' && i.stock <= i.minStock ? 'bg-amber-50' : (idx % 2 ? 'bg-slate-50/60' : 'bg-white'))}">
-                  <td class="p-2 font-bold text-slate-700">${esc(i.sku || i.id)}</td>
-                  <td class="p-2 font-semibold">${esc(i.name)}</td>
-                  <td class="p-2 text-center">${catLabel(i.category)}</td>
-                  <td class="p-2 text-right font-extrabold">฿${fmt(i.sellPrice)}</td>
-                  <td class="p-2 text-right text-slate-600">฿${fmt(i.costPrice)}</td>
-                  <td class="p-2 text-center font-extrabold ${i.category !== 'labor' && i.stock <= i.minStock ? 'text-red-600' : 'text-slate-900'}">
-                    ${i.category === 'labor' ? '∞' : `
-                      <div class="inline-flex items-center gap-1">
-                        <button type="button" data-ws-adj-inv="${esc(i.id)}" data-ws-adj-delta="-1" class="w-5 h-5 rounded bg-slate-200 hover:bg-slate-300 text-slate-800 font-extrabold leading-none">−</button>
-                        <span class="min-w-[44px]">${i.stock} ${esc(i.unit)}</span>
-                        <button type="button" data-ws-adj-inv="${esc(i.id)}" data-ws-adj-delta="1" class="w-5 h-5 rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-extrabold leading-none">+</button>
-                      </div>`}
-                  </td>
-                  <td class="p-2 text-center text-slate-500">${i.category === 'labor' ? '-' : i.minStock}</td>
-                  <td class="p-2 text-center whitespace-nowrap">
-                    <button type="button" data-ws-edit-inv="${esc(i.id)}" class="text-orange-600 font-bold mr-2">แก้ไข</button>
-                    <button type="button" data-ws-del-inv="${esc(i.id)}" class="text-red-600 font-bold">ลบ</button>
-                  </td>
-                </tr>`).join('')}
+            <tbody id="ws-inv-tbody" class="divide-y divide-slate-100">
+              ${buildInvRowsHtml(list)}
             </tbody>
           </table>
         </div>
@@ -1215,8 +1220,49 @@
       } catch (err) { toast(err.message); }
     });
 
-    // Inventory search & CRUD
-    root.querySelector('#ws-inv-search')?.addEventListener('input', (e) => { ws.invSearch = e.target.value; render(); });
+    // Inventory search & CRUD (in-place DOM update so typing never loses focus)
+    const bindInvRowActions = () => {
+      root.querySelectorAll('[data-ws-edit-inv]').forEach(btn => btn.addEventListener('click', () => {
+        ws.editingInvId = btn.getAttribute('data-ws-edit-inv');
+        render();
+        root.querySelector('#ws-inv-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }));
+      root.querySelectorAll('[data-ws-adj-inv]').forEach(btn => btn.addEventListener('click', async () => {
+        const id = btn.getAttribute('data-ws-adj-inv');
+        const delta = Number(btn.getAttribute('data-ws-adj-delta')) || 0;
+        const item = ws.inventory.find(x => x.id === id);
+        if (!item) return;
+        const nextStock = Math.max(0, (Number(item.stock) || 0) + delta);
+        try {
+          const d = await api('/inventory', { method: 'POST', body: JSON.stringify({ ...item, stock: nextStock }) });
+          ws.inventory = d.inventory;
+          toast(`ปรับสต็อก ${item.name} เป็น ${nextStock} ${item.unit || 'ชิ้น'}`);
+          render();
+        } catch (err) { toast(err.message); }
+      }));
+      root.querySelectorAll('[data-ws-del-inv]').forEach(btn => btn.addEventListener('click', async () => {
+        try {
+          const id = btn.getAttribute('data-ws-del-inv');
+          const d = await api(`/inventory/${encodeURIComponent(id)}`, { method: 'DELETE' });
+          ws.inventory = d.inventory;
+          if (ws.editingInvId === id) ws.editingInvId = null;
+          toast('ลบรายการสต็อกแล้ว'); render();
+        } catch (err) { toast(err.message); }
+      }));
+    };
+    const invSearchEl = root.querySelector('#ws-inv-search');
+    if (invSearchEl) {
+      invSearchEl.addEventListener('input', (e) => {
+        ws.invSearch = e.target.value;
+        const q = (ws.invSearch || '').trim().toLowerCase();
+        const filtered = ws.inventory.filter(i => !q || String(i.name).toLowerCase().includes(q) || String(i.sku).toLowerCase().includes(q));
+        const tbody = root.querySelector('#ws-inv-tbody');
+        if (tbody) {
+          tbody.innerHTML = buildInvRowsHtml(filtered);
+          bindInvRowActions();
+        }
+      });
+    }
     root.querySelector('#ws-inv-cancel-edit')?.addEventListener('click', () => { ws.editingInvId = null; render(); });
     root.querySelector('#ws-inv-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -1240,33 +1286,7 @@
         render();
       } catch (err) { toast(err.message); }
     });
-    root.querySelectorAll('[data-ws-edit-inv]').forEach(btn => btn.addEventListener('click', () => {
-      ws.editingInvId = btn.getAttribute('data-ws-edit-inv');
-      render();
-      root.querySelector('#ws-inv-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }));
-    root.querySelectorAll('[data-ws-adj-inv]').forEach(btn => btn.addEventListener('click', async () => {
-      const id = btn.getAttribute('data-ws-adj-inv');
-      const delta = Number(btn.getAttribute('data-ws-adj-delta')) || 0;
-      const item = ws.inventory.find(x => x.id === id);
-      if (!item) return;
-      const nextStock = Math.max(0, (Number(item.stock) || 0) + delta);
-      try {
-        const d = await api('/inventory', { method: 'POST', body: JSON.stringify({ ...item, stock: nextStock }) });
-        ws.inventory = d.inventory;
-        toast(`ปรับสต็อก ${item.name} เป็น ${nextStock} ${item.unit || 'ชิ้น'}`);
-        render();
-      } catch (err) { toast(err.message); }
-    }));
-    root.querySelectorAll('[data-ws-del-inv]').forEach(btn => btn.addEventListener('click', async () => {
-      try {
-        const id = btn.getAttribute('data-ws-del-inv');
-        const d = await api(`/inventory/${encodeURIComponent(id)}`, { method: 'DELETE' });
-        ws.inventory = d.inventory;
-        if (ws.editingInvId === id) ws.editingInvId = null;
-        toast('ลบรายการสต็อกแล้ว'); render();
-      } catch (err) { toast(err.message); }
-    }));
+    bindInvRowActions();
 
     // Customers, Mechanics, Projects, Logs
     root.querySelector('#ws-cust-form')?.addEventListener('submit', async (e) => {
