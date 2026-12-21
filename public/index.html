@@ -1193,10 +1193,16 @@
         const res = await fetch('/api/bookings', { cache: 'no-store', headers });
         if (res.ok) {
           const data = await res.json();
+          const ae = document.activeElement;
+          const isEditingField = ae && ['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName);
+          const inAdminForm = isEditingField && Boolean(ae.closest('#tab-shop, #admin-dashboard-content, #workshop-erp-root'));
+          const inStatusForm = isEditingField && Boolean(ae.closest('#tab-status'));
+          const inBookingForm = isEditingField && Boolean(ae.closest('#tab-booking'));
+
           if (data.catalog && Array.isArray(data.catalog.bikeModels) && Array.isArray(data.catalog.services)) {
             BIKE_MODELS = data.catalog.bikeModels;
             SERVICES = data.catalog.services;
-            if (state.activeTab === 'booking') {
+            if (state.activeTab === 'booking' && !inBookingForm) {
               renderBikeModels();
               renderServices();
               renderSummaryBar();
@@ -1211,9 +1217,9 @@
             notifyNewBookings(data.bookings);
             state.bookings = data.bookings;
             saveBookings();
-            renderDateAndTime();
-            if (state.activeTab === 'status') renderPublicStatusTab();
-            if (state.activeTab === 'shop' && state.adminLoggedIn) renderAdminTab();
+            if (!inBookingForm) renderDateAndTime();
+            if (state.activeTab === 'status' && !inStatusForm) renderPublicStatusTab();
+            if (state.activeTab === 'shop' && state.adminLoggedIn && !inAdminForm) renderAdminTab();
           }
         }
       } catch (e) {}

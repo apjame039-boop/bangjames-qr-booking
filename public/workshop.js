@@ -89,7 +89,12 @@
       return;
     }
     if (ws.loading) return;
-    if (ws.loaded && !force) { render(); return; }
+    if (ws.loaded && !force) {
+      const ae = document.activeElement;
+      const typingInside = ae && root && root.contains(ae) && ['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName);
+      if (!typingInside) render();
+      return;
+    }
     ws.loading = true;
     if (root && !ws.loaded) {
       root.innerHTML = `<div class="p-6 text-center text-xs text-slate-600 font-bold">กำลังโหลดระบบบริหารอู่ 10 ฟีเจอร์...</div>`;
@@ -736,9 +741,9 @@
               <div class="grid grid-cols-2 gap-2 items-center"><label>เงินทอนตั้งต้นวันนี้:</label><input id="ws-cl-float" type="number" min="0" value="${ws.closingFloat}" class="px-2 py-1 rounded ws-yellow-input text-right" /></div>
               <div class="flex justify-between"><span>บวกรับเงินสดวันนี้:</span><span class="font-bold">฿${fmt(cashIn)}</span></div>
               <div class="flex justify-between"><span>หักจ่ายเงินสดวันนี้:</span><span class="font-bold text-rose-600">-฿${fmt(dayExp)}</span></div>
-              <div class="flex justify-between font-extrabold border-t border-slate-300 pt-1"><span>เงินสดที่ควรมีในลิ้นชัก:</span><span>฿${fmt(expectedCash)}</span></div>
+              <div class="flex justify-between font-extrabold border-t border-slate-300 pt-1"><span>เงินสดที่ควรมีในลิ้นชัก:</span><span id="ws-cl-expected" data-cash-in="${cashIn}" data-day-exp="${dayExp}">฿${fmt(expectedCash)}</span></div>
               <div class="grid grid-cols-2 gap-2 items-center"><label>เงินสดที่นับได้จริง:</label><input id="ws-cl-cash" type="number" min="0" value="${esc(ws.closingActualCash)}" placeholder="กรอกยอดนับจริง" class="px-2 py-1 rounded ws-yellow-input text-right" /></div>
-              <div class="flex justify-between font-extrabold"><span>ผลต่าง (ขาด/เกิน):</span><span class="${diff === null ? 'text-slate-500' : diff < 0 ? 'text-red-600' : 'text-emerald-700'}">${diff === null ? 'ยังไม่นับเงิน' : `฿${fmt(diff)}`}</span></div>
+              <div class="flex justify-between font-extrabold"><span>ผลต่าง (ขาด/เกิน):</span><span id="ws-cl-diff" class="${diff === null ? 'text-slate-500' : diff < 0 ? 'text-red-600' : 'text-emerald-700'}">${diff === null ? 'ยังไม่นับเงิน' : `฿${fmt(diff)}`}</span></div>
               <input id="ws-cl-note" placeholder="หมายเหตุปิดยอด" class="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white" />
               <button type="submit" class="w-full py-2 rounded-lg ws-bg-blue text-white font-extrabold">บันทึกปิดยอดประจำวัน</button>
             </form>
@@ -1191,16 +1196,27 @@
     root.querySelector('#ws-add-inv-item')?.addEventListener('click', () => {
       const row = ws.inventory.find(i => i.id === root.querySelector('#ws-pick-inv')?.value);
       if (!row) return;
-      ws.jobItemsDraft.push({ inventoryId: row.id, name: row.name, category: row.category, qty: 1, costPrice: row.costPrice, sellPrice: row.sellPrice }); render();
+      ws.jobItemsDraft.push({ inventoryId: row.id, name: row.name, category: row.category, qty: 1, costPrice: row.costPrice, sellPrice: row.sellPrice }); preserveJobAndRender();
     });
     root.querySelector('#ws-add-custom-item')?.addEventListener('click', () => {
       const name = root.querySelector('#ws-custom-name')?.value.trim();
       if (!name) return toast('กรุณากรอกชื่อรายการ');
-      ws.jobItemsDraft.push({ inventoryId: '', name, category: root.querySelector('#ws-custom-cat')?.value || 'part', qty: 1, costPrice: 0, sellPrice: Math.max(0, Number(root.querySelector('#ws-custom-price')?.value) || 0) }); render();
+      ws.jobItemsDraft.push({ inventoryId: '', name, category: root.querySelector('#ws-custom-cat')?.value || 'part', qty: 1, costPrice: 0, sellPrice: Math.max(0, Number(root.querySelector('#ws-custom-price')?.value) || 0) }); preserveJobAndRender();
     });
-    root.querySelectorAll('[data-ws-item-qty]').forEach(inp => inp.addEventListener('change', () => { ws.jobItemsDraft[Number(inp.getAttribute('data-ws-item-qty'))].qty = Math.max(0.1, Number(inp.value) || 1); render(); }));
-    root.querySelectorAll('[data-ws-item-price]').forEach(inp => inp.addEventListener('change', () => { ws.jobItemsDraft[Number(inp.getAttribute('data-ws-item-price'))].sellPrice = Math.max(0, Number(inp.value) || 0); render(); }));
-    root.querySelectorAll('[data-ws-item-del]').forEach(btn => btn.addEventListener('click', () => { ws.jobItemsDraft.splice(Number(btn.getAttribute('data-ws-item-del')), 1); render(); }));
+    const preserveJobAndRender = () => {
+      const ids = ['ws-j-source-booking','ws-j-plate','ws-j-name','ws-j-phone','ws-j-vtype','ws-j-model','ws-j-due','ws-j-symptom','ws-j-mechanic','ws-j-status','ws-j-discount','ws-j-paid','ws-j-pay','ws-j-mileage','ws-j-nextkm'];
+      const snap = {};
+      ids.forEach(id => { const el = root.querySelector('#' + id); if (el) snap[id] = el.value; });
+      const vatEl = root.querySelector('#ws-j-vat');
+      const vatChecked = vatEl ? vatEl.checked : false;
+      render();
+      ids.forEach(id => { const el = root.querySelector('#' + id); if (el && snap[id] !== undefined) el.value = snap[id]; });
+      const vatEl2 = root.querySelector('#ws-j-vat');
+      if (vatEl2) vatEl2.checked = vatChecked;
+    };
+    root.querySelectorAll('[data-ws-item-qty]').forEach(inp => inp.addEventListener('change', () => { ws.jobItemsDraft[Number(inp.getAttribute('data-ws-item-qty'))].qty = Math.max(0.1, Number(inp.value) || 1); preserveJobAndRender(); }));
+    root.querySelectorAll('[data-ws-item-price]').forEach(inp => inp.addEventListener('change', () => { ws.jobItemsDraft[Number(inp.getAttribute('data-ws-item-price'))].sellPrice = Math.max(0, Number(inp.value) || 0); preserveJobAndRender(); }));
+    root.querySelectorAll('[data-ws-item-del]').forEach(btn => btn.addEventListener('click', () => { ws.jobItemsDraft.splice(Number(btn.getAttribute('data-ws-item-del')), 1); preserveJobAndRender(); }));
     root.querySelector('#ws-job-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const payload = {
@@ -1352,9 +1368,27 @@
     }));
 
     // Daily closing & Finance
+    const updateClosingMath = () => {
+      const expEl = root.querySelector('#ws-cl-expected');
+      const diffEl = root.querySelector('#ws-cl-diff');
+      if (!expEl || !diffEl) return;
+      const cashIn = Number(expEl.getAttribute('data-cash-in')) || 0;
+      const dayExp = Number(expEl.getAttribute('data-day-exp')) || 0;
+      const expectedCash = (Number(ws.closingFloat) || 0) + cashIn - dayExp;
+      expEl.textContent = `฿${fmt(expectedCash)}`;
+      const actual = ws.closingActualCash === '' ? null : Number(ws.closingActualCash);
+      if (actual === null) {
+        diffEl.className = 'text-slate-500';
+        diffEl.textContent = 'ยังไม่นับเงิน';
+      } else {
+        const df = actual - expectedCash;
+        diffEl.className = df < 0 ? 'text-red-600' : 'text-emerald-700';
+        diffEl.textContent = `฿${fmt(df)}`;
+      }
+    };
     root.querySelector('#ws-cl-date')?.addEventListener('change', (e) => { ws.closingDate = e.target.value; render(); });
-    root.querySelector('#ws-cl-float')?.addEventListener('change', (e) => { ws.closingFloat = Number(e.target.value) || 0; render(); });
-    root.querySelector('#ws-cl-cash')?.addEventListener('change', (e) => { ws.closingActualCash = e.target.value; render(); });
+    root.querySelector('#ws-cl-float')?.addEventListener('input', (e) => { ws.closingFloat = Number(e.target.value) || 0; updateClosingMath(); });
+    root.querySelector('#ws-cl-cash')?.addEventListener('input', (e) => { ws.closingActualCash = e.target.value; updateClosingMath(); });
     root.querySelector('#ws-closing-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
