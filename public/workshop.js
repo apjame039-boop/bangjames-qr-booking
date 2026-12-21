@@ -79,9 +79,19 @@
   }
 
   async function loadBootstrap(force = false) {
-    if (!getToken() || ws.loading) return;
-    if (ws.loaded && !force) return;
+    const root = ensureRootAndModals();
+    if (!getToken()) {
+      if (root) {
+        root.innerHTML = `<div class="p-4 text-center text-xs text-slate-600 font-bold">กรุณาออกจากระบบแล้วเข้าสู่ระบบแอดมินใหม่อีกครั้งเพื่อเปิดใช้งานระบบบริหารอู่ 10 ฟีเจอร์</div>`;
+      }
+      return;
+    }
+    if (ws.loading) return;
+    if (ws.loaded && !force) { render(); return; }
     ws.loading = true;
+    if (root && !ws.loaded) {
+      root.innerHTML = `<div class="p-6 text-center text-xs text-slate-600 font-bold">กำลังโหลดระบบบริหารอู่ 10 ฟีเจอร์...</div>`;
+    }
     try {
       const d = await api('/bootstrap');
       ws.today = d.today || ws.today;
@@ -112,6 +122,15 @@
       render();
     } catch (err) {
       console.warn('Workshop bootstrap error:', err.message);
+      if (root) {
+        root.innerHTML = `<div class="p-5 rounded-xl bg-rose-50 border border-rose-200 text-center space-y-2 text-xs">
+          <p class="font-extrabold text-rose-700">โหลดระบบบริหารอู่ 10 ฟีเจอร์ไม่สำเร็จ</p>
+          <p class="text-rose-600">${esc(err.message)}</p>
+          <p class="text-slate-600">ถ้าขึ้น HTTP 404 แปลว่ายังไม่ได้อัปโหลดไฟล์ <strong>workshop-api.js</strong> และ <strong>server.js</strong> ขึ้น GitHub • ถ้าขึ้น 401 ให้กดออกจากระบบแล้วล็อกอินใหม่ครับ</p>
+          <button type="button" id="ws-retry-boot-btn" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-bold">ลองใหม่อีกครั้ง</button>
+        </div>`;
+        root.querySelector('#ws-retry-boot-btn')?.addEventListener('click', () => loadBootstrap(true));
+      }
     } finally {
       ws.loading = false;
     }

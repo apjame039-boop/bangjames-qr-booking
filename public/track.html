@@ -97,18 +97,7 @@
         </div>`;
     }
 
-    async function loadShopHeader() {
-      try {
-        const res = await fetch(`/api/saas/shop-info?shop=${encodeURIComponent(shopSlug)}`);
-        if (!res.ok) return;
-        const { shop } = await res.json();
-        document.getElementById('tr-shop-name').textContent = shop.name;
-        document.title = `เช็กสถานะรถ • ${shop.name}`;
-        if (shop.ownerPhone || shop.lineId) {
-          document.getElementById('tr-shop-contact').textContent = `โทร ${shop.ownerPhone || '-'}${shop.lineId ? ` • LINE: ${shop.lineId}` : ''}`;
-        }
-      } catch {}
-    }
+    function loadShopHeader() {}
 
     async function doSearch(q) {
       const box = document.getElementById('tr-results');
