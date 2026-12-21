@@ -1,48 +1,185 @@
-/* Workshop ERP Module - อู่บังเจมส์ รีแมพ & เซอร์วิส */
+/* Workshop ERP Module - JKT อู่บังเจมส์ Signature Theme (Dark Slate #0f172a + Racing Orange #ea580c + Clean White) */
 #workshop-erp-root {
   margin-top: 1.25rem;
+  font-family: inherit;
 }
 
-.ws-tab-btn {
-  white-space: nowrap;
-  transition: all 0.15s ease;
-}
-
-.ws-tab-btn.active {
-  background: #0f172a;
+.ws-hero-banner {
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 70%, #7c2d12 100%);
   color: #ffffff;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.25);
+  border-radius: 16px;
+  padding: 16px 20px;
+  border: 1px solid #334155;
 }
 
+.ws-section-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  color: #ffffff;
+  font-weight: 800;
+  background: #0f172a !important;
+  border-left: 5px solid #f97316;
+}
+
+.ws-home-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgba(249, 115, 22, 0.22);
+  border: 1px solid rgba(249, 115, 22, 0.55);
+  color: #ffedd5;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.ws-home-btn:hover { background: #ea580c; color: #ffffff; }
+
+/* Cohesive JKT KPI Tiles: Clean Slate/White cards with sharp Orange top accent */
+.ws-kpi-tile {
+  border-radius: 14px;
+  padding: 14px 16px;
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 102px;
+  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%) !important;
+  border: 1px solid #334155;
+  border-top: 4px solid #f97316;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
+}
+.ws-kpi-tile.ws-bg-green { border-top-color: #22c55e; }
+.ws-kpi-tile.ws-bg-red { border-top-color: #ef4444; }
+.ws-kpi-tile.ws-bg-amber { border-top-color: #f59e0b; }
+.ws-kpi-tile .ws-kpi-title { font-size: 12px; font-weight: 700; color: #cbd5e1; }
+.ws-kpi-tile .ws-kpi-val { font-size: 25px; line-height: 1.15; font-weight: 900; margin: 4px 0; color: #ffffff; }
+.ws-kpi-tile .ws-kpi-sub { font-size: 11px; font-weight: 600; color: #fed7aa; border-top: 1px solid rgba(148,163,184,0.25); padding-top: 5px; margin-top: 4px; }
+.ws-kpi-tile.ws-bg-green .ws-kpi-sub { color: #bbf7d0; }
+.ws-kpi-tile.ws-bg-red .ws-kpi-sub { color: #fecaca; }
+
+/* Unified JKT Theme Utility Classes */
+.ws-bg-orange { background: #ea580c; }
+.ws-bg-green  { background: #0f172a; }
+.ws-bg-red    { background: #0f172a; }
+.ws-bg-teal   { background: #0f172a; }
+.ws-bg-purple { background: #0f172a; }
+.ws-bg-blue   { background: #0f172a; }
+.ws-bg-amber  { background: #0f172a; }
+.ws-bg-brown  { background: #1e293b; }
+.ws-bg-slate  { background: #1e293b; }
+
+/* Launcher Menu Tiles - JKT Slate + Orange */
+.ws-menu-tile {
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+}
+.ws-menu-tile:hover {
+  transform: translateY(-2px);
+  border-color: #f97316;
+  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.1);
+}
+.ws-menu-tile-head {
+  background: #0f172a !important;
+  border-left: 4px solid #f97316;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 13px;
+  padding: 9px 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.ws-menu-tile-head.ws-bg-orange {
+  background: #ea580c !important;
+  border-left-color: #0f172a;
+}
+.ws-menu-tile-head.ws-bg-red { border-left-color: #ef4444; }
+.ws-menu-tile-head.ws-bg-green { border-left-color: #22c55e; }
+.ws-menu-tile-body {
+  padding: 8px 12px;
+  font-size: 11px;
+  color: #475569;
+  font-weight: 600;
+  background: #ffffff;
+}
+
+/* Kanban Columns */
+.ws-kanban-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(210px, 1fr));
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+.ws-kanban-col {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-height: 220px;
+}
+.ws-kanban-col-head {
+  background: #0f172a;
+  border-bottom: 3px solid #f97316;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 12px;
+  text-align: center;
+  padding: 8px 10px;
+}
+.ws-kanban-col-head.ws-bg-red { border-bottom-color: #ef4444; }
+.ws-kanban-col-head.ws-bg-green { border-bottom-color: #22c55e; }
+.ws-kanban-col-head.ws-bg-blue { border-bottom-color: #38bdf8; }
+.ws-kanban-col-head.ws-bg-brown { border-bottom-color: #f59e0b; }
+
+.ws-kanban-card {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 11px;
+  margin: 6px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+}
 .ws-card-overdue {
   border-color: #f87171 !important;
   background: #fef2f2 !important;
 }
-
 .ws-card-due-today {
   border-color: #fbbf24 !important;
   background: #fffbeb !important;
 }
+.ws-badge-overdue { background: #dc2626; color: #fff; }
+.ws-badge-due-today { background: #d97706; color: #fff; }
 
-.ws-badge-overdue {
-  background: #dc2626;
-  color: #fff;
-}
-
-.ws-badge-due-today {
-  background: #d97706;
-  color: #fff;
+/* Highlighted Key Inputs (JKT soft orange tint instead of bright yellow) */
+.ws-yellow-input {
+  background: #fff7ed !important;
+  border: 1.5px solid #f97316 !important;
+  font-weight: 700 !important;
+  color: #0f172a !important;
 }
 
 /* Printable A4 document view */
 @media print {
-  body * {
-    visibility: hidden !important;
-  }
+  body * { visibility: hidden !important; }
   #ws-doc-print-area,
-  #ws-doc-print-area * {
-    visibility: visible !important;
-  }
+  #ws-doc-print-area * { visibility: visible !important; }
   #ws-doc-print-area {
     position: fixed !important;
     inset: 0 !important;
@@ -55,7 +192,5 @@
     z-index: 99999 !important;
     overflow: visible !important;
   }
-  .ws-no-print {
-    display: none !important;
-  }
+  .ws-no-print { display: none !important; }
 }
