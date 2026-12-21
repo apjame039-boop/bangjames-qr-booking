@@ -852,6 +852,8 @@ app.delete('/api/bookings/:id', requireAdmin, async (req, res) => {
   res.json({ ok: true, deletedId: id });
 });
 
+require('./workshop-api')(app, { requireAdmin, pgPool, DATA_DIR, readBookings, writeBooking, getBangkokNow });
+
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });

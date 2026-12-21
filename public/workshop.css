@@ -1,0 +1,61 @@
+/* Workshop ERP Module - อู่บังเจมส์ รีแมพ & เซอร์วิส */
+#workshop-erp-root {
+  margin-top: 1.25rem;
+}
+
+.ws-tab-btn {
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.ws-tab-btn.active {
+  background: #0f172a;
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.25);
+}
+
+.ws-card-overdue {
+  border-color: #f87171 !important;
+  background: #fef2f2 !important;
+}
+
+.ws-card-due-today {
+  border-color: #fbbf24 !important;
+  background: #fffbeb !important;
+}
+
+.ws-badge-overdue {
+  background: #dc2626;
+  color: #fff;
+}
+
+.ws-badge-due-today {
+  background: #d97706;
+  color: #fff;
+}
+
+/* Printable A4 document view */
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  #ws-doc-print-area,
+  #ws-doc-print-area * {
+    visibility: visible !important;
+  }
+  #ws-doc-print-area {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    background: #ffffff !important;
+    padding: 18px 24px !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+    z-index: 99999 !important;
+    overflow: visible !important;
+  }
+  .ws-no-print {
+    display: none !important;
+  }
+}
