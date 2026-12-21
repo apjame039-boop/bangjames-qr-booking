@@ -28,6 +28,7 @@
     bookings: [],
     selectedBookingId: '',
     autoApplyBookingId: '',
+    editingInvId: null,
     editingJobId: null,
     jobItemsDraft: []
   };
@@ -634,16 +635,31 @@
     const stockVal = getStockValue();
     const q = (ws.invSearch || '').trim().toLowerCase();
     const list = ws.inventory.filter(i => !q || String(i.name).toLowerCase().includes(q) || String(i.sku).toLowerCase().includes(q));
+    const ed = ws.editingInvId ? ws.inventory.find(i => i.id === ws.editingInvId) : null;
     return `
       <div class="space-y-3">
         ${sectionHeader('ws-bg-teal', 'สต็อกอะไหล่ ของแต่ง และราคาค่าแรง', `<span>มูลค่าสต็อกรวม ฿${fmt(stockVal)} • ต้องสั่งซื้อ/หมด ${lowCnt} รายการ</span>`)}
-        <form id="ws-inv-form" class="grid grid-cols-2 sm:grid-cols-7 gap-2 text-xs bg-teal-50/70 p-3 rounded-xl border border-teal-200">
-          <input id="ws-i-name" required placeholder="ชื่ออะไหล่/ของแต่ง/ค่าแรง *" class="col-span-2 px-2 py-1.5 rounded-lg border border-slate-300 bg-white" />
-          <select id="ws-i-cat" class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white"><option value="part">อะไหล่</option><option value="accessory">ของแต่ง</option><option value="fluid">ของเหลว</option><option value="labor">ค่าแรง</option></select>
-          <input id="ws-i-cost" type="number" min="0" placeholder="ทุน (฿)" class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white" />
-          <input id="ws-i-sell" type="number" min="0" placeholder="ขาย (฿)" class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white" />
-          <input id="ws-i-stock" type="number" min="0" placeholder="คงเหลือ" class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white" />
-          <button type="submit" class="px-2 py-1.5 rounded-lg ws-bg-teal text-white font-bold">+ เพิ่มรายการ</button>
+        <form id="ws-inv-form" class="space-y-2 text-xs ${ed ? 'bg-amber-50 border-amber-300' : 'bg-teal-50/70 border-teal-200'} p-3 rounded-xl border">
+          ${ed ? `<div class="flex items-center justify-between gap-2 text-amber-900 font-extrabold"><span>กำลังแก้ไข: ${esc(ed.sku || ed.id)} • ${esc(ed.name)}</span><button type="button" id="ws-inv-cancel-edit" class="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-slate-800 text-[11px] font-bold">ยกเลิกแก้ไข</button></div>` : ''}
+          <input type="hidden" id="ws-i-id" value="${esc(ed?.id || '')}" />
+          <input type="hidden" id="ws-i-sku" value="${esc(ed?.sku || '')}" />
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <input id="ws-i-name" value="${esc(ed?.name || '')}" required placeholder="ชื่ออะไหล่/ของแต่ง/ค่าแรง *" class="col-span-2 px-2 py-1.5 rounded-lg border border-slate-300 bg-white" />
+            <select id="ws-i-cat" class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white">
+              <option value="part" ${ed?.category === 'part' ? 'selected' : ''}>อะไหล่</option>
+              <option value="accessory" ${ed?.category === 'accessory' ? 'selected' : ''}>ของแต่ง</option>
+              <option value="fluid" ${ed?.category === 'fluid' ? 'selected' : ''}>ของเหลว</option>
+              <option value="labor" ${ed?.category === 'labor' ? 'selected' : ''}>ค่าแรง</option>
+            </select>
+            <input id="ws-i-unit" value="${esc(ed?.unit || '')}" placeholder="หน่วย (เช่น ชิ้น/ขวด)" class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white" />
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            <input id="ws-i-cost" value="${ed ? ed.costPrice : ''}" type="number" min="0" placeholder="ทุน (฿)" class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white" />
+            <input id="ws-i-sell" value="${ed ? ed.sellPrice : ''}" type="number" min="0" placeholder="ขาย (฿)" class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white" />
+            <input id="ws-i-stock" value="${ed ? ed.stock : ''}" type="number" min="0" placeholder="คงเหลือ" class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white" />
+            <input id="ws-i-min" value="${ed ? ed.minStock : ''}" type="number" min="0" placeholder="จุดสั่งซื้อ" class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white" />
+            <button type="submit" class="px-2 py-1.5 rounded-lg ${ed ? 'bg-orange-600 hover:bg-orange-700' : 'ws-bg-teal'} text-white font-bold">${ed ? 'บันทึกการแก้ไข' : '+ เพิ่มรายการ'}</button>
+          </div>
         </form>
         <input id="ws-inv-search" type="text" value="${esc(ws.invSearch)}" placeholder="กรอกคำค้นหาชื่อหรือรหัสอะไหล่..." class="w-full px-3 py-1.5 rounded-lg ws-yellow-input text-xs" />
         <div class="overflow-x-auto rounded-lg border border-slate-200 text-xs">
@@ -651,15 +667,25 @@
             <thead><tr class="ws-bg-teal text-white"><th class="p-2 text-left">รหัส</th><th class="p-2 text-left">ชื่อรายการ</th><th class="p-2">หมวด</th><th class="p-2 text-right">ราคาขาย</th><th class="p-2 text-right">ต้นทุน</th><th class="p-2 text-center">คงเหลือ</th><th class="p-2 text-center">จุดสั่งซื้อ</th><th class="p-2">จัดการ</th></tr></thead>
             <tbody class="divide-y divide-slate-100">
               ${list.map((i, idx) => `
-                <tr class="${i.category !== 'labor' && i.stock <= i.minStock ? 'bg-amber-50' : (idx % 2 ? 'bg-slate-50/60' : 'bg-white')}">
+                <tr class="${ws.editingInvId === i.id ? 'bg-amber-100/70' : (i.category !== 'labor' && i.stock <= i.minStock ? 'bg-amber-50' : (idx % 2 ? 'bg-slate-50/60' : 'bg-white'))}">
                   <td class="p-2 font-bold text-slate-700">${esc(i.sku || i.id)}</td>
                   <td class="p-2 font-semibold">${esc(i.name)}</td>
                   <td class="p-2 text-center">${catLabel(i.category)}</td>
                   <td class="p-2 text-right font-extrabold">฿${fmt(i.sellPrice)}</td>
                   <td class="p-2 text-right text-slate-600">฿${fmt(i.costPrice)}</td>
-                  <td class="p-2 text-center font-extrabold ${i.category !== 'labor' && i.stock <= i.minStock ? 'text-red-600' : 'text-slate-900'}">${i.category === 'labor' ? '∞' : `${i.stock} ${esc(i.unit)}`}</td>
+                  <td class="p-2 text-center font-extrabold ${i.category !== 'labor' && i.stock <= i.minStock ? 'text-red-600' : 'text-slate-900'}">
+                    ${i.category === 'labor' ? '∞' : `
+                      <div class="inline-flex items-center gap-1">
+                        <button type="button" data-ws-adj-inv="${esc(i.id)}" data-ws-adj-delta="-1" class="w-5 h-5 rounded bg-slate-200 hover:bg-slate-300 text-slate-800 font-extrabold leading-none">−</button>
+                        <span class="min-w-[44px]">${i.stock} ${esc(i.unit)}</span>
+                        <button type="button" data-ws-adj-inv="${esc(i.id)}" data-ws-adj-delta="1" class="w-5 h-5 rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-extrabold leading-none">+</button>
+                      </div>`}
+                  </td>
                   <td class="p-2 text-center text-slate-500">${i.category === 'labor' ? '-' : i.minStock}</td>
-                  <td class="p-2 text-center"><button type="button" data-ws-del-inv="${esc(i.id)}" class="text-red-600 font-bold">ลบ</button></td>
+                  <td class="p-2 text-center whitespace-nowrap">
+                    <button type="button" data-ws-edit-inv="${esc(i.id)}" class="text-orange-600 font-bold mr-2">แก้ไข</button>
+                    <button type="button" data-ws-del-inv="${esc(i.id)}" class="text-red-600 font-bold">ลบ</button>
+                  </td>
                 </tr>`).join('')}
             </tbody>
           </table>
@@ -898,10 +924,22 @@
   }
 
   function renderLogs() {
+    const qrBookingOptions = (Array.isArray(ws.bookings) ? ws.bookings : [])
+      .filter(b => b.status !== 'cancelled').slice().reverse()
+      .map(b => `<option value="${esc(b.id)}">${esc(b.id)} • ${esc(b.customerName || '-')} (${esc(b.plate || b.submodel || '-')}) — ${esc(b.date || '')} ${esc(b.time || '')} น.</option>`).join('');
     return `
       <div class="space-y-3">
         ${sectionHeader('ws-bg-purple', 'บันทึกผลจูน / ไดโน่ (มอเตอร์ไซค์) & งานเครื่อง วัดกำลังอัด (รถยนต์)')}
         <form id="ws-log-form" class="space-y-2 text-xs bg-purple-50 p-3 rounded-xl border border-purple-200">
+          ${qrBookingOptions ? `
+          <div class="bg-sky-50 border border-sky-200 rounded-xl p-2.5 flex flex-wrap items-center gap-2">
+            <span class="font-bold text-sky-900">ดึงข้อมูลจากคิวที่ลูกค้าจอง:</span>
+            <select id="ws-log-booking-pick" class="flex-1 min-w-[200px] px-2.5 py-1.5 rounded-lg border border-sky-300 bg-white font-semibold text-slate-800">
+              <option value="">-- เลือกคิวจองเพื่อกรอกอัตโนมัติ --</option>
+              ${qrBookingOptions}
+            </select>
+            <button type="button" id="ws-log-apply-booking" class="px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white font-bold">ใช้ข้อมูลคิวนี้</button>
+          </div>` : ''}
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <select id="ws-l-type" class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white font-bold"><option value="moto_dyno">มอเตอร์ไซค์: ผลจูน / ไดโน่</option><option value="car_engine">รถยนต์: งานเครื่อง / วัดกำลังอัด</option></select>
             <input id="ws-l-plate" placeholder="ทะเบียนรถ" class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white" />
@@ -1179,15 +1217,55 @@
 
     // Inventory search & CRUD
     root.querySelector('#ws-inv-search')?.addEventListener('input', (e) => { ws.invSearch = e.target.value; render(); });
+    root.querySelector('#ws-inv-cancel-edit')?.addEventListener('click', () => { ws.editingInvId = null; render(); });
     root.querySelector('#ws-inv-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
-        const d = await api('/inventory', { method: 'POST', body: JSON.stringify({ name: root.querySelector('#ws-i-name').value, category: root.querySelector('#ws-i-cat').value, costPrice: root.querySelector('#ws-i-cost').value, sellPrice: root.querySelector('#ws-i-sell').value, stock: root.querySelector('#ws-i-stock').value }) });
-        ws.inventory = d.inventory; toast('บันทึกรายการสต็อกเรียบร้อย'); render();
+        const editId = root.querySelector('#ws-i-id')?.value || '';
+        const payload = {
+          id: editId || undefined,
+          sku: root.querySelector('#ws-i-sku')?.value || '',
+          name: root.querySelector('#ws-i-name').value,
+          category: root.querySelector('#ws-i-cat').value,
+          unit: root.querySelector('#ws-i-unit')?.value || '',
+          costPrice: root.querySelector('#ws-i-cost').value,
+          sellPrice: root.querySelector('#ws-i-sell').value,
+          stock: root.querySelector('#ws-i-stock').value,
+          minStock: root.querySelector('#ws-i-min')?.value || 0
+        };
+        const d = await api('/inventory', { method: 'POST', body: JSON.stringify(payload) });
+        ws.inventory = d.inventory;
+        ws.editingInvId = null;
+        toast(editId ? 'แก้ไขรายการสต็อกเรียบร้อย' : 'เพิ่มรายการสต็อกเรียบร้อย');
+        render();
       } catch (err) { toast(err.message); }
     });
+    root.querySelectorAll('[data-ws-edit-inv]').forEach(btn => btn.addEventListener('click', () => {
+      ws.editingInvId = btn.getAttribute('data-ws-edit-inv');
+      render();
+      root.querySelector('#ws-inv-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }));
+    root.querySelectorAll('[data-ws-adj-inv]').forEach(btn => btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-ws-adj-inv');
+      const delta = Number(btn.getAttribute('data-ws-adj-delta')) || 0;
+      const item = ws.inventory.find(x => x.id === id);
+      if (!item) return;
+      const nextStock = Math.max(0, (Number(item.stock) || 0) + delta);
+      try {
+        const d = await api('/inventory', { method: 'POST', body: JSON.stringify({ ...item, stock: nextStock }) });
+        ws.inventory = d.inventory;
+        toast(`ปรับสต็อก ${item.name} เป็น ${nextStock} ${item.unit || 'ชิ้น'}`);
+        render();
+      } catch (err) { toast(err.message); }
+    }));
     root.querySelectorAll('[data-ws-del-inv]').forEach(btn => btn.addEventListener('click', async () => {
-      try { const d = await api(`/inventory/${encodeURIComponent(btn.getAttribute('data-ws-del-inv'))}`, { method: 'DELETE' }); ws.inventory = d.inventory; toast('ลบรายการสต็อกแล้ว'); render(); } catch (err) { toast(err.message); }
+      try {
+        const id = btn.getAttribute('data-ws-del-inv');
+        const d = await api(`/inventory/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        ws.inventory = d.inventory;
+        if (ws.editingInvId === id) ws.editingInvId = null;
+        toast('ลบรายการสต็อกแล้ว'); render();
+      } catch (err) { toast(err.message); }
     }));
 
     // Customers, Mechanics, Projects, Logs
@@ -1221,6 +1299,22 @@
     root.querySelectorAll('[data-ws-del-prj]').forEach(btn => btn.addEventListener('click', async () => {
       try { const d = await api(`/projects/${encodeURIComponent(btn.getAttribute('data-ws-del-prj'))}`, { method: 'DELETE' }); ws.projects = d.projects; toast('ลบโปรเจกต์แล้ว'); render(); } catch (err) { toast(err.message); }
     }));
+    const applyBookingToLog = () => {
+      const sel = root.querySelector('#ws-log-booking-pick');
+      const bk = (ws.bookings || []).find(b => b.id === (sel ? sel.value : ''));
+      if (!bk) return;
+      const setVal = (id, v) => { const el = root.querySelector(id); if (el) el.value = v || ''; };
+      setVal('#ws-l-plate', bk.plate || '');
+      setVal('#ws-l-model', bk.submodel || bk.model || bk.brandModel || '');
+      if (bk.date) setVal('#ws-l-date', bk.date);
+      const noteParts = [`คิว ${bk.id}`, bk.customerName ? `ลูกค้า ${bk.customerName}` : '', bk.serviceLabel || bk.service || '', bk.note || bk.notes || ''].filter(Boolean);
+      setVal('#ws-l-notes', noteParts.join(' • '));
+      toast(`ดึงข้อมูลคิว ${bk.id} ลงฟอร์มเรียบร้อย`);
+    };
+    root.querySelector('#ws-log-apply-booking')?.addEventListener('click', applyBookingToLog);
+    root.querySelector('#ws-log-booking-pick')?.addEventListener('change', () => {
+      if (root.querySelector('#ws-log-booking-pick')?.value) applyBookingToLog();
+    });
     root.querySelector('#ws-l-type')?.addEventListener('change', (e) => {
       const isCar = e.target.value === 'car_engine';
       root.querySelector('#ws-l-moto-fields').classList.toggle('hidden', isCar);
