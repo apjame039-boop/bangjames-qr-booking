@@ -15,6 +15,12 @@ module.exports = function mountWorkshopApi(app, ctx) {
     closings: 'workshop_daily_closings'
   };
 
+  function tenantKey(req, key) {
+    const slug = (req && req.shop && req.shop.slug) ? String(req.shop.slug) : 'bangjames';
+    if (!slug || slug === 'bangjames') return key;
+    return `shop_${slug.replace(/[^a-z0-9_-]/gi, '_')}_${key}`;
+  }
+
   function filePathFor(key) {
     return path.join(DATA_DIR, `${key}.json`);
   }
@@ -98,7 +104,8 @@ module.exports = function mountWorkshopApi(app, ctx) {
     return String(p || '').trim().replace(/\s+/g, ' ').toUpperCase();
   }
 
-  async function readStore(key) {
+  async function readStore(key, req) {
+    key = tenantKey(req, key);
     if (!pgPool) {
       if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
       const fp = filePathFor(key);
@@ -126,7 +133,8 @@ module.exports = function mountWorkshopApi(app, ctx) {
     return Array.isArray(res.rows[0].value) ? res.rows[0].value : [];
   }
 
-  async function writeStore(key, arr) {
+  async function writeStore(key, arr, req) {
+    key = tenantKey(req, key);
     if (!pgPool) {
       if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
       const fp = filePathFor(key);
@@ -200,8 +208,8 @@ module.exports = function mountWorkshopApi(app, ctx) {
     };
   }
 
-  async function adjustInventoryStock(prevItems, nextItems) {
-    const inventory = await readStore(KEYS.inventory);
+  async function adjustInventoryStock(prevItems, nextItems, req) {
+    const inventory = await readStore(KEYS.inventory, req);
     const delta = new Map();
 
     // Restore previous deducted quantities
@@ -227,15 +235,15 @@ module.exports = function mountWorkshopApi(app, ctx) {
       }
     }
     if (changed) {
-      await writeStore(KEYS.inventory, inventory);
+      await writeStore(KEYS.inventory, inventory, req);
     }
     return inventory;
   }
 
-  async function upsertCustomerFromJob(job) {
+  async function upsertCustomerFromJob(job, req) {
     const plate = normPlate(job.plate);
     if (!plate) return;
-    const customers = await readStore(KEYS.customers);
+    const customers = await readStore(KEYS.customers, req);
     const existing = customers.find(c => normPlate(c.plate) === plate);
     if (existing) {
       if (job.customerName) existing.customerName = job.customerName;
@@ -265,24 +273,76 @@ module.exports = function mountWorkshopApi(app, ctx) {
         updatedAt: new Date().toISOString()
       });
     }
-    await writeStore(KEYS.customers, customers);
+    await writeStore(KEYS.customers, customers, req);
   }
+
+
+  // Public privacy-safe customer vehicle tracking (by plate, job ID, or phone)
+  app.get('/api/workshop/public-status', async (req, res) => {
+    try {
+      const qRaw = String(req.query.q || '').trim();
+      const q = qRaw.toUpperCase().replace(/\s+/g, '');
+      const qDigits = qRaw.replace(/\D/g, '');
+      const slug = String(req.query.shop || 'bangjames').trim().toLowerCase().replace(/[^a-z0-9-]+/g, '') || 'bangjames';
+      const fakeReq = { shop: { slug } };
+
+      const jobs = await readStore(KEYS.jobs, fakeReq);
+      const statusLabels = {
+        waiting: 'รอคิว',
+        in_progress: 'กำลังดำเนินการ',
+        waiting_parts: 'รออะไหล่',
+        done: 'เสร็จแล้ว พร้อมรับรถ',
+        delivered: 'ส่งมอบแล้ว',
+        cancelled: 'ยกเลิก'
+      };
+
+      const matches = jobs.filter(j => {
+        if (j.status === 'cancelled') return false;
+        if (!q) return false;
+        const jId = String(j.id || '').toUpperCase().replace(/\s+/g, '');
+        const jSrc = String(j.sourceBookingId || '').toUpperCase().replace(/\s+/g, '');
+        const jPlate = String(j.plate || '').toUpperCase().replace(/\s+/g, '');
+        const jPhone = String(j.phone || '').replace(/\D/g, '');
+        return jId === q || (jSrc && jSrc === q) || jPlate === q || (jPlate && q.length >= 2 && jPlate.includes(q)) || (qDigits.length >= 9 && jPhone === qDigits);
+      }).slice().reverse().map(j => ({
+        id: j.id,
+        plate: j.plate || '-',
+        vehicleType: j.vehicleType || 'motorcycle',
+        brandModel: j.brandModel || '-',
+        status: j.status,
+        statusLabel: statusLabels[j.status] || j.status,
+        dueDate: j.dueDate || '',
+        dueTime: j.dueTime || '',
+        symptom: j.symptom || '',
+        items: (j.items || []).map(it => ({ name: it.name, qty: it.qty, category: it.category })),
+        grandTotal: Number(j.grandTotal) || 0,
+        paidAmount: Number(j.paidAmount) || 0,
+        debtAmount: Number(j.debtAmount) || 0,
+        updatedAt: j.updatedAt || j.createdAt || ''
+      }));
+
+      res.json({ ok: true, shop: slug, query: qRaw, results: matches });
+    } catch (err) {
+      res.status(500).json({ error: 'ไม่สามารถค้นหาสถานะรถได้' });
+    }
+  });
 
   // Bootstrap all data in one call
   app.get('/api/workshop/bootstrap', requireAdmin, async (req, res) => {
     try {
       const [customers, inventory, mechanics, jobs, projects, logs, expenses, closings] = await Promise.all([
-        readStore(KEYS.customers),
-        readStore(KEYS.inventory),
-        readStore(KEYS.mechanics),
-        readStore(KEYS.jobs),
-        readStore(KEYS.projects),
-        readStore(KEYS.logs),
-        readStore(KEYS.expenses),
-        readStore(KEYS.closings)
+        readStore(KEYS.customers, req),
+        readStore(KEYS.inventory, req),
+        readStore(KEYS.mechanics, req),
+        readStore(KEYS.jobs, req),
+        readStore(KEYS.projects, req),
+        readStore(KEYS.logs, req),
+        readStore(KEYS.expenses, req),
+        readStore(KEYS.closings, req)
       ]);
       res.json({
         today: getBangkokNow().date,
+        shop: req.shop ? { slug: req.shop.slug, name: req.shop.name, planName: req.shop.planName, expiresAt: req.shop.expiresAt, status: req.shop.status, isMaster: Boolean(req.shop.isMaster || req.shop.slug === 'bangjames') } : null,
         customers,
         inventory,
         mechanics,
@@ -304,7 +364,7 @@ module.exports = function mountWorkshopApi(app, ctx) {
       const b = req.body || {};
       const plate = normPlate(b.plate);
       if (!plate) return res.status(400).json({ error: 'กรุณากรอกทะเบียนรถ' });
-      const list = await readStore(KEYS.customers);
+      const list = await readStore(KEYS.customers, req);
       let row = b.id ? list.find(x => x.id === b.id) : list.find(x => normPlate(x.plate) === plate);
       const data = {
         plate,
@@ -325,7 +385,7 @@ module.exports = function mountWorkshopApi(app, ctx) {
         row = { id: makeId('CUS', list), ...data };
         list.push(row);
       }
-      await writeStore(KEYS.customers, list);
+      await writeStore(KEYS.customers, list, req);
       res.json({ customer: row, customers: list });
     } catch (err) {
       res.status(500).json({ error: 'บันทึกข้อมูลลูกค้าไม่สำเร็จ' });
@@ -333,9 +393,9 @@ module.exports = function mountWorkshopApi(app, ctx) {
   });
 
   app.delete('/api/workshop/customers/:id', requireAdmin, async (req, res) => {
-    const list = await readStore(KEYS.customers);
+    const list = await readStore(KEYS.customers, req);
     const next = list.filter(x => x.id !== req.params.id);
-    await writeStore(KEYS.customers, next);
+    await writeStore(KEYS.customers, next, req);
     res.json({ ok: true, customers: next });
   });
 
@@ -345,7 +405,7 @@ module.exports = function mountWorkshopApi(app, ctx) {
       const b = req.body || {};
       const name = String(b.name || '').trim();
       if (!name) return res.status(400).json({ error: 'กรุณากรอกชื่อรายการอะไหล่/ค่าแรง' });
-      const list = await readStore(KEYS.inventory);
+      const list = await readStore(KEYS.inventory, req);
       const category = ['part', 'accessory', 'fluid', 'labor'].includes(b.category) ? b.category : 'part';
       const data = {
         sku: String(b.sku || '').trim() || makeId('SKU', list),
@@ -364,7 +424,7 @@ module.exports = function mountWorkshopApi(app, ctx) {
         row = { id: makeId('INV', list), ...data };
         list.push(row);
       }
-      await writeStore(KEYS.inventory, list);
+      await writeStore(KEYS.inventory, list, req);
       res.json({ item: row, inventory: list });
     } catch (err) {
       res.status(500).json({ error: 'บันทึกสต็อกไม่สำเร็จ' });
@@ -372,9 +432,9 @@ module.exports = function mountWorkshopApi(app, ctx) {
   });
 
   app.delete('/api/workshop/inventory/:id', requireAdmin, async (req, res) => {
-    const list = await readStore(KEYS.inventory);
+    const list = await readStore(KEYS.inventory, req);
     const next = list.filter(x => x.id !== req.params.id);
-    await writeStore(KEYS.inventory, next);
+    await writeStore(KEYS.inventory, next, req);
     res.json({ ok: true, inventory: next });
   });
 
@@ -384,7 +444,7 @@ module.exports = function mountWorkshopApi(app, ctx) {
       const b = req.body || {};
       const name = String(b.name || '').trim();
       if (!name) return res.status(400).json({ error: 'กรุณากรอกชื่อช่าง' });
-      const list = await readStore(KEYS.mechanics);
+      const list = await readStore(KEYS.mechanics, req);
       const data = {
         name,
         role: String(b.role || '').trim(),
@@ -399,7 +459,7 @@ module.exports = function mountWorkshopApi(app, ctx) {
         row = { id: makeId('MEC', list), ...data };
         list.push(row);
       }
-      await writeStore(KEYS.mechanics, list);
+      await writeStore(KEYS.mechanics, list, req);
       res.json({ mechanic: row, mechanics: list });
     } catch (err) {
       res.status(500).json({ error: 'บันทึกข้อมูลช่างไม่สำเร็จ' });
@@ -407,9 +467,9 @@ module.exports = function mountWorkshopApi(app, ctx) {
   });
 
   app.delete('/api/workshop/mechanics/:id', requireAdmin, async (req, res) => {
-    const list = await readStore(KEYS.mechanics);
+    const list = await readStore(KEYS.mechanics, req);
     const next = list.filter(x => x.id !== req.params.id);
-    await writeStore(KEYS.mechanics, next);
+    await writeStore(KEYS.mechanics, next, req);
     res.json({ ok: true, mechanics: next });
   });
 
@@ -423,8 +483,8 @@ module.exports = function mountWorkshopApi(app, ctx) {
         return res.status(400).json({ error: 'กรุณาระบุทะเบียนรถหรือชื่อลูกค้า' });
       }
       const [jobs, mechanics] = await Promise.all([
-        readStore(KEYS.jobs),
-        readStore(KEYS.mechanics)
+        readStore(KEYS.jobs, req),
+        readStore(KEYS.mechanics, req)
       ]);
       const allowedStatus = new Set(['waiting', 'in_progress', 'waiting_parts', 'done', 'delivered', 'cancelled']);
       const status = allowedStatus.has(b.status) ? b.status : 'waiting';
@@ -455,13 +515,13 @@ module.exports = function mountWorkshopApi(app, ctx) {
       };
 
       const inventory = status === 'cancelled'
-        ? await readStore(KEYS.inventory)
-        : await adjustInventoryStock([], job.items);
+        ? await readStore(KEYS.inventory, req)
+        : await adjustInventoryStock([], job.items, req);
 
       jobs.push(job);
-      await writeStore(KEYS.jobs, jobs);
-      await upsertCustomerFromJob(job);
-      const customers = await readStore(KEYS.customers);
+      await writeStore(KEYS.jobs, jobs, req);
+      await upsertCustomerFromJob(job, req);
+      const customers = await readStore(KEYS.customers, req);
 
       res.status(201).json({ job, jobs, inventory, customers });
     } catch (err) {
@@ -474,8 +534,8 @@ module.exports = function mountWorkshopApi(app, ctx) {
     try {
       const b = req.body || {};
       const [jobs, mechanics] = await Promise.all([
-        readStore(KEYS.jobs),
-        readStore(KEYS.mechanics)
+        readStore(KEYS.jobs, req),
+        readStore(KEYS.mechanics, req)
       ]);
       const target = jobs.find(x => x.id === req.params.id);
       if (!target) return res.status(404).json({ error: 'ไม่พบใบงานที่ระบุ' });
@@ -510,11 +570,11 @@ module.exports = function mountWorkshopApi(app, ctx) {
       }
 
       const nextItems = nextStatus === 'cancelled' ? [] : target.items;
-      const inventory = await adjustInventoryStock(prevItems, nextItems);
+      const inventory = await adjustInventoryStock(prevItems, nextItems, req);
 
-      await writeStore(KEYS.jobs, jobs);
-      await upsertCustomerFromJob(target);
-      const customers = await readStore(KEYS.customers);
+      await writeStore(KEYS.jobs, jobs, req);
+      await upsertCustomerFromJob(target, req);
+      const customers = await readStore(KEYS.customers, req);
 
       res.json({ job: target, jobs, inventory, customers });
     } catch (err) {
@@ -524,27 +584,27 @@ module.exports = function mountWorkshopApi(app, ctx) {
   });
 
   app.delete('/api/workshop/jobs/:id', requireAdmin, async (req, res) => {
-    const jobs = await readStore(KEYS.jobs);
+    const jobs = await readStore(KEYS.jobs, req);
     const target = jobs.find(x => x.id === req.params.id);
     if (!target) return res.status(404).json({ error: 'ไม่พบใบงานที่ระบุ' });
     const prevItems = target.status === 'cancelled' ? [] : (target.items || []);
-    const inventory = await adjustInventoryStock(prevItems, []);
+    const inventory = await adjustInventoryStock(prevItems, [], req);
     const next = jobs.filter(x => x.id !== req.params.id);
-    await writeStore(KEYS.jobs, next);
+    await writeStore(KEYS.jobs, next, req);
     res.json({ ok: true, jobs: next, inventory });
   });
 
   app.post('/api/workshop/jobs/import-booking', requireAdmin, async (req, res) => {
     try {
       const bookingId = String((req.body || {}).bookingId || '');
-      const bookings = await readBookings();
+      const bookings = (!req.shop || req.shop.slug === 'bangjames') ? await readBookings() : [];
       const bk = bookings.find(x => x.id === bookingId);
       if (!bk) return res.status(404).json({ error: 'ไม่พบคิวจองที่ระบุ' });
-      const jobs = await readStore(KEYS.jobs);
+      const jobs = await readStore(KEYS.jobs, req);
       const existing = jobs.find(j => j.sourceBookingId === bk.id);
       if (existing) return res.json({ job: existing, jobs, alreadyImported: true });
 
-      const mechanics = await readStore(KEYS.mechanics);
+      const mechanics = await readStore(KEYS.mechanics, req);
       const items = (bk.serviceNames || []).map(name => ({
         inventoryId: '',
         name,
@@ -593,9 +653,9 @@ module.exports = function mountWorkshopApi(app, ctx) {
         updatedAt: new Date().toISOString()
       };
       jobs.push(job);
-      await writeStore(KEYS.jobs, jobs);
-      await upsertCustomerFromJob(job);
-      const customers = await readStore(KEYS.customers);
+      await writeStore(KEYS.jobs, jobs, req);
+      await upsertCustomerFromJob(job, req);
+      const customers = await readStore(KEYS.customers, req);
       res.status(201).json({ job, jobs, customers });
     } catch (err) {
       res.status(500).json({ error: 'นำเข้าคิวเป็นใบงานไม่สำเร็จ' });
@@ -608,7 +668,7 @@ module.exports = function mountWorkshopApi(app, ctx) {
       const b = req.body || {};
       const title = String(b.title || '').trim();
       if (!title) return res.status(400).json({ error: 'กรุณากรอกชื่อโปรเจกต์' });
-      const list = await readStore(KEYS.projects);
+      const list = await readStore(KEYS.projects, req);
       const milestones = Array.isArray(b.milestones)
         ? b.milestones.map(m => ({ text: String(m.text || '').trim(), done: Boolean(m.done) })).filter(m => m.text)
         : [];
@@ -633,7 +693,7 @@ module.exports = function mountWorkshopApi(app, ctx) {
         row = { id: makeId('PRJ', list), ...data, createdAt: new Date().toISOString() };
         list.push(row);
       }
-      await writeStore(KEYS.projects, list);
+      await writeStore(KEYS.projects, list, req);
       res.json({ project: row, projects: list });
     } catch (err) {
       res.status(500).json({ error: 'บันทึกโปรเจกต์ไม่สำเร็จ' });
@@ -641,9 +701,9 @@ module.exports = function mountWorkshopApi(app, ctx) {
   });
 
   app.delete('/api/workshop/projects/:id', requireAdmin, async (req, res) => {
-    const list = await readStore(KEYS.projects);
+    const list = await readStore(KEYS.projects, req);
     const next = list.filter(x => x.id !== req.params.id);
-    await writeStore(KEYS.projects, next);
+    await writeStore(KEYS.projects, next, req);
     res.json({ ok: true, projects: next });
   });
 
@@ -655,7 +715,7 @@ module.exports = function mountWorkshopApi(app, ctx) {
       const plate = normPlate(b.plate || '');
       const model = String(b.model || '').trim();
       if (!plate && !model) return res.status(400).json({ error: 'กรุณากรอกทะเบียนหรือรุ่นรถ' });
-      const list = await readStore(KEYS.logs);
+      const list = await readStore(KEYS.logs, req);
       const today = getBangkokNow().date;
       const row = {
         id: b.id || makeId('LOG', list),
@@ -690,7 +750,7 @@ module.exports = function mountWorkshopApi(app, ctx) {
       const existingIdx = list.findIndex(x => x.id === row.id);
       if (existingIdx >= 0) list[existingIdx] = row;
       else list.push(row);
-      await writeStore(KEYS.logs, list);
+      await writeStore(KEYS.logs, list, req);
       res.json({ log: row, logs: list });
     } catch (err) {
       res.status(500).json({ error: 'บันทึกผลจูน/วัดกำลังอัดไม่สำเร็จ' });
@@ -698,9 +758,9 @@ module.exports = function mountWorkshopApi(app, ctx) {
   });
 
   app.delete('/api/workshop/logs/:id', requireAdmin, async (req, res) => {
-    const list = await readStore(KEYS.logs);
+    const list = await readStore(KEYS.logs, req);
     const next = list.filter(x => x.id !== req.params.id);
-    await writeStore(KEYS.logs, next);
+    await writeStore(KEYS.logs, next, req);
     res.json({ ok: true, logs: next });
   });
 
@@ -710,7 +770,7 @@ module.exports = function mountWorkshopApi(app, ctx) {
       const b = req.body || {};
       const amount = roundMoney(b.amount);
       if (amount <= 0) return res.status(400).json({ error: 'จำนวนเงินต้องมากกว่า 0' });
-      const list = await readStore(KEYS.expenses);
+      const list = await readStore(KEYS.expenses, req);
       const today = getBangkokNow().date;
       const row = {
         id: makeId('EXP', list),
@@ -721,7 +781,7 @@ module.exports = function mountWorkshopApi(app, ctx) {
         createdAt: new Date().toISOString()
       };
       list.push(row);
-      await writeStore(KEYS.expenses, list);
+      await writeStore(KEYS.expenses, list, req);
       res.json({ expense: row, expenses: list });
     } catch (err) {
       res.status(500).json({ error: 'บันทึกค่าใช้จ่ายไม่สำเร็จ' });
@@ -729,9 +789,9 @@ module.exports = function mountWorkshopApi(app, ctx) {
   });
 
   app.delete('/api/workshop/expenses/:id', requireAdmin, async (req, res) => {
-    const list = await readStore(KEYS.expenses);
+    const list = await readStore(KEYS.expenses, req);
     const next = list.filter(x => x.id !== req.params.id);
-    await writeStore(KEYS.expenses, next);
+    await writeStore(KEYS.expenses, next, req);
     res.json({ ok: true, expenses: next });
   });
 
@@ -743,9 +803,9 @@ module.exports = function mountWorkshopApi(app, ctx) {
       const date = /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || '')) ? String(b.date) : today;
       const [bookings, jobs, expenses, closings] = await Promise.all([
         readBookings(),
-        readStore(KEYS.jobs),
-        readStore(KEYS.expenses),
-        readStore(KEYS.closings)
+        readStore(KEYS.jobs, req),
+        readStore(KEYS.expenses, req),
+        readStore(KEYS.closings, req)
       ]);
 
       const importedIds = new Set(jobs.map(j => j.sourceBookingId).filter(Boolean));
@@ -792,7 +852,7 @@ module.exports = function mountWorkshopApi(app, ctx) {
       if (idx >= 0) closings[idx] = row;
       else closings.push(row);
       closings.sort((a, z) => z.date.localeCompare(a.date));
-      await writeStore(KEYS.closings, closings);
+      await writeStore(KEYS.closings, closings, req);
       res.json({ closing: row, closings });
     } catch (err) {
       res.status(500).json({ error: 'ปิดยอดรายวันไม่สำเร็จ' });
@@ -806,8 +866,8 @@ module.exports = function mountWorkshopApi(app, ctx) {
       const year = /^\d{4}$/.test(String(req.query.year || '')) ? String(req.query.year) : today.slice(0, 4);
       const [bookings, jobs, expenses] = await Promise.all([
         readBookings(),
-        readStore(KEYS.jobs),
-        readStore(KEYS.expenses)
+        readStore(KEYS.jobs, req),
+        readStore(KEYS.expenses, req)
       ]);
       const importedIds = new Set(jobs.map(j => j.sourceBookingId).filter(Boolean));
 

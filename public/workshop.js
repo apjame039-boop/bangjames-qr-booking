@@ -61,6 +61,11 @@
       }
     });
     const data = await res.json().catch(() => ({}));
+    if (res.status === 402) {
+      const msg = data.error || 'แพ็กเกจรายเดือนหมดอายุ กรุณาต่ออายุที่เจ้าของระบบ (099-790-4459)';
+      toast(msg);
+      throw new Error(msg);
+    }
     if (!res.ok) {
       throw new Error(data.error || `HTTP ${res.status}`);
     }
@@ -83,16 +88,21 @@
       ws.logs = d.logs || [];
       ws.expenses = d.expenses || [];
       ws.closings = d.closings || [];
+      ws.shop = d.shop || null;
       ws.pnlYear = ws.today.slice(0, 4);
-      try {
-        const bRes = await fetch('/api/bookings', {
+      if (!ws.shop || ws.shop.isMaster) {
+        try {
+          const bRes = await fetch('/api/bookings', {
           headers: { 'Authorization': `Bearer ${getToken()}` }
         });
         if (bRes.ok) {
           const bData = await bRes.json();
           ws.bookings = Array.isArray(bData.bookings) ? bData.bookings : [];
+          }
+        } catch (e) {
+          ws.bookings = [];
         }
-      } catch (e) {
+      } else {
         ws.bookings = [];
       }
       ws.loaded = true;
@@ -163,6 +173,11 @@
     return { debtors, lowStock, serviceDue, taxPrb, total: debtors.length + lowStock.length + serviceDue.length + taxPrb.length };
   }
 
+  function getTrackUrl(jobId) {
+    const slug = (ws.shop && ws.shop.slug && ws.shop.slug !== 'bangjames') ? `shop=${encodeURIComponent(ws.shop.slug)}&` : '';
+    return `${window.location.origin}/track.html?${slug}q=${encodeURIComponent(jobId)}`;
+  }
+
   function buildChatMessages(job) {
     const plate = job.plate || '-';
     const model = job.brandModel || '-';
@@ -176,8 +191,8 @@
     const nextKm = fmt(job.nextServiceMileage || cust.nextServiceMileage || 0);
 
     return [
-      { title: '1. ยืนยันรับรถ / เปิดใบงาน', text: `สวัสดีครับคุณ${name} 🏍️ อู่บังเจมส์ รีแมพ & เซอร์วิส ได้รับรถ ${model} ทะเบียน ${plate} เรียบร้อยแล้ว (ใบงาน ${job.id})\nรายการ: ${job.symptom || 'ตรวจเช็ค/ซ่อมบำรุง'}\nยอดประเมิน: ฿${total}\nกำหนดรับรถ: ${due}\nสอบถามเพิ่มเติมโทร 099-790-4459 ครับ` },
-      { title: '2. แจ้งความคืบหน้า / กำลังทำ', text: `อัปเดตงานครับคุณ${name} 🔧 รถ ${model} (${plate}) ใบงาน ${job.id} ช่างกำลังดำเนินการอยู่ในขั้นตอน "${statusLabel(job.status)}" ครับ หากมีความคืบหน้าจะรีบแจ้งทันทีครับ` },
+      { title: '1. ยืนยันรับรถ / เปิดใบงาน', text: `สวัสดีครับคุณ${name} 🏍️ อู่บังเจมส์ รีแมพ & เซอร์วิส ได้รับรถ ${model} ทะเบียน ${plate} เรียบร้อยแล้ว (ใบงาน ${job.id})\nรายการ: ${job.symptom || 'ตรวจเช็ค/ซ่อมบำรุง'}\nยอดประเมิน: ฿${total}\nกำหนดรับรถ: ${due}\nเช็กสถานะรถได้ที่: ${getTrackUrl(job.id)}\nสอบถามเพิ่มเติมโทร 099-790-4459 ครับ` },
+      { title: '2. แจ้งความคืบหน้า / กำลังทำ', text: `อัปเดตงานครับคุณ${name} 🔧 รถ ${model} (${plate}) ใบงาน ${job.id} ช่างกำลังดำเนินการอยู่ในขั้นตอน "${statusLabel(job.status)}" ครับ เช็กสถานะล่าสุดได้ที่: ${getTrackUrl(job.id)}\nหากมีความคืบหน้าจะรีบแจ้งทันทีครับ` },
       { title: '3. แจ้งรถเสร็จพร้อมรับ & ยอดชำระ', text: `แจ้งรถเสร็จแล้วครับคุณ${name} ✅ รถ ${model} (${plate}) ใบงาน ${job.id} พร้อมรับรถแล้วครับ\nยอดชำระสุทธิ: ฿${total}${Number(job.debtAmount) > 0 ? ` (คงค้าง ฿${debt})` : ' (ชำระครบแล้ว)'}\nร้านเปิด 13:00–22:00 น. โทร 099-790-4459 ขอบคุณครับ` },
       { title: '4. แจ้งเตือนยอดค้างชำระ', text: `สวัสดีครับคุณ${name} ขออนุญาตแจ้งยอดค้างชำระใบงาน ${job.id} (${model} ${plate}) จำนวน ฿${debt} ครับ สะดวกชำระผ่านเงินสดหรือโอนบัญชีร้านได้เลยครับ ขอบคุณมากครับ` },
       { title: '5. แจ้งเตือนครบกำหนดเช็คระยะ', text: `สวัสดีครับคุณ${name} 🔔 รถ ${model} ทะเบียน ${plate} ใกล้/ครบกำหนดเช็คระยะ (${nextKm} กม.) แล้วครับ แวะมาเช็คถ่ายน้ำมันเครื่องและชุดขับได้ที่อู่บังเจมส์นะครับ จองคิวผ่าน QR หรือโทร 099-790-4459 ครับ` },
@@ -411,6 +426,7 @@
             <button type="button" data-ws-edit-job="${esc(j.id)}" class="px-2.5 py-1 rounded-lg bg-sky-50 text-sky-700 font-bold">แก้ไข/เพิ่มอะไหล่</button>
             <button type="button" data-ws-doc-job="${esc(j.id)}" class="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 font-bold">ออกเอกสาร 5 แบบ</button>
             <button type="button" data-ws-chat-job="${esc(j.id)}" class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 font-bold">แชตลูกค้า 6 แบบ</button>
+            <button type="button" data-ws-track-job="${esc(j.id)}" class="px-2.5 py-1 rounded-lg bg-orange-50 text-orange-700 font-bold">ลิงก์ให้ลูกค้าเช็ก</button>
             <button type="button" data-ws-del-job="${esc(j.id)}" class="px-2.5 py-1 rounded-lg bg-red-50 text-red-700 font-bold ml-auto">ลบ</button>
           </div>
         </div>`;
@@ -841,6 +857,18 @@
         if (job) openDocumentModal(job, 'receipt');
       });
     });
+    root.querySelectorAll('[data-ws-track-job]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const id = btn.getAttribute('data-ws-track-job');
+        const url = getTrackUrl(id);
+        try {
+          await navigator.clipboard.writeText(url);
+          toast(`คัดลอกลิงก์เช็กสถานะใบงาน ${id} แล้ว ส่งให้ลูกค้าได้เลย`);
+        } catch {
+          toast(`ลิงก์: ${url}`);
+        }
+      });
+    });
     root.querySelectorAll('[data-ws-chat-job]').forEach(btn => {
       btn.addEventListener('click', () => {
         const job = ws.jobs.find(j => j.id === btn.getAttribute('data-ws-chat-job'));
@@ -1003,8 +1031,10 @@
       } catch (err) { toast(err.message); }
     });
     root.querySelectorAll('[data-ws-del-inv]').forEach(btn => btn.addEventListener('click', async () => {
-      const d = await api(`/inventory/${encodeURIComponent(btn.getAttribute('data-ws-del-inv'))}`, { method: 'DELETE' });
-      ws.inventory = d.inventory; render();
+      try {
+        const d = await api(`/inventory/${encodeURIComponent(btn.getAttribute('data-ws-del-inv'))}`, { method: 'DELETE' });
+        ws.inventory = d.inventory; toast('ลบรายการสต็อกแล้ว'); render();
+      } catch (err) { toast(err.message); }
     }));
 
     // Customers
@@ -1030,8 +1060,10 @@
       } catch (err) { toast(err.message); }
     });
     root.querySelectorAll('[data-ws-del-cust]').forEach(btn => btn.addEventListener('click', async () => {
-      const d = await api(`/customers/${encodeURIComponent(btn.getAttribute('data-ws-del-cust'))}`, { method: 'DELETE' });
-      ws.customers = d.customers; render();
+      try {
+        const d = await api(`/customers/${encodeURIComponent(btn.getAttribute('data-ws-del-cust'))}`, { method: 'DELETE' });
+        ws.customers = d.customers; toast('ลบข้อมูลลูกค้าแล้ว'); render();
+      } catch (err) { toast(err.message); }
     }));
 
     // Mechanics
@@ -1053,8 +1085,10 @@
       } catch (err) { toast(err.message); }
     });
     root.querySelectorAll('[data-ws-del-mech]').forEach(btn => btn.addEventListener('click', async () => {
-      const d = await api(`/mechanics/${encodeURIComponent(btn.getAttribute('data-ws-del-mech'))}`, { method: 'DELETE' });
-      ws.mechanics = d.mechanics; render();
+      try {
+        const d = await api(`/mechanics/${encodeURIComponent(btn.getAttribute('data-ws-del-mech'))}`, { method: 'DELETE' });
+        ws.mechanics = d.mechanics; toast('ลบข้อมูลช่างแล้ว'); render();
+      } catch (err) { toast(err.message); }
     }));
 
     // Projects
@@ -1078,8 +1112,10 @@
       } catch (err) { toast(err.message); }
     });
     root.querySelectorAll('[data-ws-del-prj]').forEach(btn => btn.addEventListener('click', async () => {
-      const d = await api(`/projects/${encodeURIComponent(btn.getAttribute('data-ws-del-prj'))}`, { method: 'DELETE' });
-      ws.projects = d.projects; render();
+      try {
+        const d = await api(`/projects/${encodeURIComponent(btn.getAttribute('data-ws-del-prj'))}`, { method: 'DELETE' });
+        ws.projects = d.projects; toast('ลบโปรเจกต์แล้ว'); render();
+      } catch (err) { toast(err.message); }
     }));
 
     // Logs (Dyno / Car Engine Compression)
@@ -1122,8 +1158,10 @@
       } catch (err) { toast(err.message); }
     });
     root.querySelectorAll('[data-ws-del-log]').forEach(btn => btn.addEventListener('click', async () => {
-      const d = await api(`/logs/${encodeURIComponent(btn.getAttribute('data-ws-del-log'))}`, { method: 'DELETE' });
-      ws.logs = d.logs; render();
+      try {
+        const d = await api(`/logs/${encodeURIComponent(btn.getAttribute('data-ws-del-log'))}`, { method: 'DELETE' });
+        ws.logs = d.logs; toast('ลบบันทึกผลจูน/กำลังอัดแล้ว'); render();
+      } catch (err) { toast(err.message); }
     }));
 
     // Finance: Daily Closing & Expenses & 12-Month P&L
@@ -1180,6 +1218,110 @@
     const mo = new MutationObserver(check);
     mo.observe(dash, { attributes: true, attributeFilter: ['class'] });
     check();
+  }
+
+
+  // Inline live vehicle status tracker directly inside customer #tab-status (no extra link needed!)
+  function mountInlineCustomerTracker() {
+    const input = document.getElementById('status-search-input');
+    const summary = document.getElementById('status-summary-cards');
+    if (!input || !summary) return;
+    let box = document.getElementById('public-workshop-status-box');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'public-workshop-status-box';
+      box.className = 'hidden space-y-2.5';
+      summary.parentNode.insertBefore(box, summary.nextSibling);
+    }
+
+    const STEPS = [
+      { key: 'waiting', label: 'รอคิว' },
+      { key: 'in_progress', label: 'กำลังทำ' },
+      { key: 'waiting_parts', label: 'รออะไหล่' },
+      { key: 'done', label: 'เสร็จแล้ว' },
+      { key: 'delivered', label: 'ส่งมอบแล้ว' }
+    ];
+
+    let timer = null;
+    async function runLookup() {
+      const q = (input.value || '').trim();
+      if (q.length < 2) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        return;
+      }
+      try {
+        const res = await fetch(`/api/workshop/public-status?q=${encodeURIComponent(q)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const rows = Array.isArray(data.results) ? data.results : [];
+        if (rows.length === 0) {
+          box.classList.add('hidden');
+          box.innerHTML = '';
+          return;
+        }
+        box.innerHTML = rows.map(j => {
+          const activeIdx = Math.max(0, STEPS.findIndex(s => s.key === j.status));
+          const badgeCls = j.status === 'done' || j.status === 'delivered'
+            ? 'bg-emerald-600 text-white'
+            : j.status === 'waiting_parts'
+              ? 'bg-amber-500 text-slate-950'
+              : j.status === 'in_progress'
+                ? 'bg-blue-600 text-white'
+                : 'bg-slate-700 text-white';
+          const stepsHtml = STEPS.map((st, idx) => {
+            const done = idx <= activeIdx;
+            return `<div class="flex flex-col items-center flex-1">
+              <div class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${done ? 'bg-orange-600 text-white' : 'bg-slate-200 text-slate-500'}">${done ? '✓' : idx + 1}</div>
+              <span class="text-[10px] mt-0.5 text-center font-semibold ${done ? 'text-slate-900' : 'text-slate-400'}">${st.label}</span>
+            </div>`;
+          }).join('');
+          const itemsHtml = (j.items || []).length
+            ? `<p class="text-[11px] text-slate-600">รายการ: ${j.items.map(it => `${esc(it.name)} x${it.qty}`).join(', ')}</p>`
+            : '';
+          return `<div class="bg-orange-50/70 rounded-2xl p-3.5 border border-orange-200 space-y-2">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <p class="text-[11px] font-extrabold text-orange-700">สถานะใบงานจริง (${esc(j.id)})</p>
+                <p class="text-sm font-extrabold text-slate-900">${esc(j.brandModel)} • ${esc(j.plate)}</p>
+              </div>
+              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${badgeCls}">${esc(j.statusLabel)}</span>
+            </div>
+            <div class="flex items-start justify-between gap-1 bg-white rounded-xl p-2 border border-orange-100">${stepsHtml}</div>
+            ${j.symptom ? `<p class="text-[11px] text-slate-700"><strong>งาน/อาการ:</strong> ${esc(j.symptom)}</p>` : ''}
+            ${itemsHtml}
+            <div class="flex flex-wrap justify-between gap-2 text-[11px] pt-1 border-t border-orange-100">
+              <span>นัดรับ: <strong>${esc(j.dueDate || '-')} ${esc(j.dueTime || '')} น.</strong></span>
+              <span>ยอดสุทธิ: <strong class="text-orange-700">฿${fmt(j.grandTotal)}</strong>${Number(j.debtAmount) > 0 ? ` (<span class="text-rose-600 font-bold">ค้าง ฿${fmt(j.debtAmount)}</span>)` : ''}</span>
+            </div>
+          </div>`;
+        }).join('');
+        box.classList.remove('hidden');
+      } catch {}
+    }
+
+    input.addEventListener('input', () => {
+      clearTimeout(timer);
+      timer = setTimeout(runLookup, 220);
+    });
+    // Also trigger once if input already has a value (e.g. right after booking redirect!)
+    if ((input.value || '').trim().length >= 2) {
+      runLookup();
+    }
+    // Re-check whenever tab-status becomes visible
+    const tabStatus = document.getElementById('tab-status');
+    if (tabStatus) {
+      const mo = new MutationObserver(() => {
+        if (!tabStatus.classList.contains('hidden')) runLookup();
+      });
+      mo.observe(tabStatus, { attributes: true, attributeFilter: ['class'] });
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', mountInlineCustomerTracker);
+  } else {
+    mountInlineCustomerTracker();
   }
 
   if (document.readyState === 'loading') {

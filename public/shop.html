@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ระบบบริหารอู่ (Workshop ERP)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="/workshop.css" />
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen">
+  <div class="max-w-6xl mx-auto p-3 sm:p-5 space-y-4">
+    <div id="shop-header" class="bg-slate-900 text-white rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 shadow">
+      <div>
+        <h1 id="shop-title" class="text-base sm:text-lg font-extrabold">กำลังโหลดข้อมูลร้าน...</h1>
+        <p id="shop-sub" class="text-xs text-slate-300">ระบบบริหารอู่ออนไลน์ (Workshop ERP)</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="shop-expiry-badge" class="hidden text-xs font-bold px-3 py-1.5 rounded-xl bg-emerald-600/30 border border-emerald-400/50 text-emerald-200"></span>
+        <button id="shop-logout-btn" class="hidden px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold">ออกจากระบบ</button>
+      </div>
+    </div>
+
+    <div id="shop-expired-box" class="hidden max-w-lg mx-auto bg-white border-2 border-rose-300 rounded-3xl p-6 text-center space-y-3 shadow">
+      <h2 class="text-lg font-extrabold text-rose-700">แพ็กเกจรายเดือนหมดอายุ / ถูกระงับ</h2>
+      <p id="shop-expired-msg" class="text-sm text-slate-700"></p>
+      <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 text-xs text-slate-600 space-y-1">
+        <p><strong>ติดต่อต่ออายุระบบ:</strong> อู่บังเจมส์ (ผู้ให้บริการระบบ)</p>
+        <p>โทร: <strong>099-790-4459</strong> • LINE: <strong>yasssss.</strong></p>
+      </div>
+    </div>
+
+    <div id="shop-login-box" class="max-w-md mx-auto bg-white rounded-3xl p-6 border border-slate-200 shadow-sm space-y-4">
+      <div class="text-center">
+        <h2 class="text-base font-extrabold text-slate-900">เข้าสู่ระบบหลังบ้านร้านค้า</h2>
+        <p id="shop-login-name" class="text-xs text-slate-500 mt-0.5"></p>
+      </div>
+      <form id="shop-login-form" class="space-y-3 text-xs">
+        <div>
+          <label class="font-bold text-slate-700 block mb-1">อีเมลแอดมินร้าน</label>
+          <input id="shop-email" type="email" required class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm" placeholder="shop@example.com" />
+        </div>
+        <div>
+          <label class="font-bold text-slate-700 block mb-1">รหัสผ่าน</label>
+          <input id="shop-pass" type="password" required class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm" placeholder="••••••••" />
+        </div>
+        <p id="shop-login-err" class="hidden text-rose-600 font-bold text-center"></p>
+        <button type="submit" class="w-full bg-orange-600 hover:bg-orange-700 text-white font-extrabold py-2.5 rounded-xl text-sm">เข้าสู่ระบบ</button>
+      </form>
+    </div>
+
+    <!-- Workshop ERP mounts right inside here -->
+    <div id="admin-dashboard-content" class="hidden"></div>
+  </div>
+
+  <div id="shop-toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-lg z-50"></div>
+
+  <script>
+    const TOKEN_KEY = 'moto_remap_admin_token_v1';
+    const params = new URLSearchParams(window.location.search);
+    const shopSlug = (params.get('shop') || 'bangjames').trim().toLowerCase();
+
+    window.showToast = function (msg) {
+      const el = document.getElementById('shop-toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window.__tTimer);
+      window.__tTimer = setTimeout(() => el.classList.add('hidden'), 2800);
+    };
+
+    async function loadShopInfo() {
+      try {
+        const res = await fetch(`/api/saas/shop-info?shop=${encodeURIComponent(shopSlug)}`);
+        if (!res.ok) throw new Error('ไม่พบร้านค้านี้ในระบบ');
+        const { shop } = await res.json();
+        document.title = `${shop.name} • Workshop ERP`;
+        document.getElementById('shop-title').textContent = shop.name;
+        document.getElementById('shop-login-name').textContent = `${shop.name} (แพ็กเกจ: ${shop.planName})`;
+        document.getElementById('shop-sub').textContent = `รหัสร้าน: ${shop.slug} • แพ็กเกจ ${shop.planName}`;
+
+        const badge = document.getElementById('shop-expiry-badge');
+        badge.textContent = shop.isMaster ? 'บัญชีหลัก (ไม่หมดอายุ)' : `หมดอายุ: ${shop.expiresAt}`;
+        badge.classList.remove('hidden');
+
+        if (shop.status === 'expired' || shop.status === 'suspended') {
+          document.getElementById('shop-login-box').classList.add('hidden');
+          document.getElementById('shop-expired-box').classList.remove('hidden');
+          document.getElementById('shop-expired-msg').textContent = shop.status === 'suspended'
+            ? 'บัญชีร้านค้านี้ถูกระงับการใช้งานชั่วคราว กรุณาติดต่อผู้ให้บริการเพื่อเปิดใช้งาน'
+            : `แพ็กเกจรายเดือนหมดอายุเมื่อ ${shop.expiresAt} กรุณาต่ออายุเพื่อใช้งานต่อ`;
+          return;
+        }
+        checkExistingSession();
+      } catch (err) {
+        document.getElementById('shop-title').textContent = 'ไม่พบร้านค้านี้';
+        document.getElementById('shop-login-box').classList.add('hidden');
+      }
+    }
+
+    async function checkExistingSession() {
+      const tok = localStorage.getItem(TOKEN_KEY) || '';
+      if (!tok) return;
+      try {
+        const res = await fetch('/api/workshop/bootstrap', { headers: { Authorization: `Bearer ${tok}` } });
+        if (res.status === 402) {
+          const d = await res.json();
+          document.getElementById('shop-login-box').classList.add('hidden');
+          document.getElementById('shop-expired-box').classList.remove('hidden');
+          document.getElementById('shop-expired-msg').textContent = d.error || 'แพ็กเกจหมดอายุ';
+          return;
+        }
+        if (res.ok) {
+          const d = await res.json();
+          if (d.shop && d.shop.slug === shopSlug) {
+            document.getElementById('shop-login-box').classList.add('hidden');
+            document.getElementById('admin-dashboard-content').classList.remove('hidden');
+            document.getElementById('shop-logout-btn').classList.remove('hidden');
+          }
+        }
+      } catch {}
+    }
+
+    document.getElementById('shop-login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById('shop-login-err');
+      errEl.classList.add('hidden');
+      try {
+        const res = await fetch('/api/saas/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            shopSlug,
+            email: document.getElementById('shop-email').value,
+            password: document.getElementById('shop-pass').value
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          errEl.textContent = data.error || 'เข้าสู่ระบบไม่สำเร็จ';
+          errEl.classList.remove('hidden');
+          return;
+        }
+        localStorage.setItem(TOKEN_KEY, data.token);
+        document.getElementById('shop-login-box').classList.add('hidden');
+        document.getElementById('admin-dashboard-content').classList.remove('hidden');
+        document.getElementById('shop-logout-btn').classList.remove('hidden');
+        window.showToast('เข้าสู่ระบบสำเร็จ');
+      } catch {
+        errEl.textContent = 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ';
+        errEl.classList.remove('hidden');
+      }
+    });
+
+    document.getElementById('shop-logout-btn').addEventListener('click', () => {
+      localStorage.removeItem(TOKEN_KEY);
+      window.location.reload();
+    });
+
+    loadShopInfo();
+  </script>
+  <script src="/workshop.js"></script>
+</body>
+</html>

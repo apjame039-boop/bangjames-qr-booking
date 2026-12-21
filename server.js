@@ -852,7 +852,8 @@ app.delete('/api/bookings/:id', requireAdmin, async (req, res) => {
   res.json({ ok: true, deletedId: id });
 });
 
-require('./workshop-api')(app, { requireAdmin, pgPool, DATA_DIR, readBookings, writeBooking, getBangkokNow });
+const saas = require('./saas-api')(app, { pgPool, DATA_DIR, ADMIN_EMAIL, ADMIN_PASS, TOKEN_SECRET, getBangkokNow });
+require('./workshop-api')(app, { requireAdmin: saas.requireTenantAuth, pgPool, DATA_DIR, readBookings, writeBooking, getBangkokNow });
 
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
