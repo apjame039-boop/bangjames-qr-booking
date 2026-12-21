@@ -27,6 +27,7 @@
     closingActualCash: '',
     bookings: [],
     selectedBookingId: '',
+    autoApplyBookingId: '',
     editingJobId: null,
     jobItemsDraft: []
   };
@@ -335,6 +336,68 @@
             <span class="ws-kpi-sub">มูลค่าสต็อก ฿${fmt(stockVal)}</span>
           </div>
         </div>
+
+        <!-- Quick Import from Online QR Bookings -->
+        ${(() => {
+          const importedMap = {};
+          ws.jobs.forEach(j => {
+            if (j.sourceBookingId && j.status !== 'cancelled') importedMap[j.sourceBookingId] = j.id;
+          });
+          const activeBookings = (Array.isArray(ws.bookings) ? ws.bookings : [])
+            .filter(b => b.status !== 'cancelled')
+            .slice()
+            .reverse()
+            .sort((x, y) => (importedMap[x.id] ? 1 : 0) - (importedMap[y.id] ? 1 : 0));
+          const pendingBookings = activeBookings.filter(b => !importedMap[b.id]);
+          const optionsHtml = activeBookings.map(b => {
+            const jid = importedMap[b.id];
+            const tag = jid ? `[เปิดแล้ว ${jid}]` : '[ยังไม่เปิดใบงาน]';
+            return `<option value="${esc(b.id)}">${tag} ${esc(b.id)} • ${esc(b.customerName || '-')} (${esc(b.plate || b.submodel || '-')}) • ${esc(b.date || '')} ${esc(b.time || '')}</option>`;
+          }).join('');
+          const quickRows = pendingBookings.slice(0, 4).map(b => `
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-2.5 py-2 text-xs">
+              <div class="min-w-0 flex-1">
+                <div class="font-extrabold text-slate-900 truncate">
+                  <span class="inline-block px-1.5 py-0.5 rounded bg-orange-100 text-orange-700 text-[10px] mr-1">${esc(b.id)}</span>
+                  ${esc(b.customerName || '-')} <span class="text-slate-500 font-semibold">• ${esc(b.phone || '-')}</span>
+                </div>
+                <div class="text-[11px] text-slate-600 truncate mt-0.5">
+                  ${esc(b.submodel || b.brandModel || '-')} ${b.plate ? `• ทะเบียน ${esc(b.plate)}` : ''} • นัด ${esc(b.date || '-')} ${esc(b.time || '')} น. ${b.totalPrice ? `• ฿${fmt(b.totalPrice)}` : ''}
+                </div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" data-ws-home-quick-fill="${esc(b.id)}" class="px-2.5 py-1 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 font-bold text-[11px]">แก้ในฟอร์ม</button>
+                <button type="button" data-ws-home-quick-import="${esc(b.id)}" class="px-2.5 py-1 rounded-lg bg-orange-600 hover:bg-orange-700 text-white font-bold text-[11px]">+ เปิดใบงาน</button>
+              </div>
+            </div>`).join('');
+          return `
+          <div class="rounded-xl border border-slate-300 overflow-hidden shadow-sm">
+            <div class="bg-slate-900 text-white px-3 py-2 flex flex-wrap items-center justify-between gap-2 border-b-2 border-orange-500">
+              <div class="text-xs sm:text-sm font-extrabold flex items-center gap-2">
+                <span>คิวออนไลน์ที่ลูกค้าจองมา</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${pendingBookings.length ? 'bg-orange-500 text-white' : 'bg-slate-700 text-slate-200'}">
+                  ${pendingBookings.length ? `รอเปิดใบงาน ${pendingBookings.length} คิว` : 'ไม่มีคิวค้างเปิดใบงาน'}
+                </span>
+              </div>
+              <span class="text-[10px] text-slate-300">ดึงข้อมูลเข้าใบงานได้ทันทีในคลิกเดียว</span>
+            </div>
+            <div class="bg-orange-50/50 p-3 space-y-2.5">
+              ${activeBookings.length ? `
+                <div class="flex flex-wrap items-center gap-2 text-xs">
+                  <select id="ws-home-import-select" class="flex-1 min-w-[220px] px-2.5 py-1.5 rounded-lg border border-orange-300 bg-white font-semibold text-slate-900">
+                    ${optionsHtml}
+                  </select>
+                  <button type="button" id="ws-home-import-btn" class="px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white font-extrabold">+ เปิดใบงานทันที</button>
+                  <button type="button" id="ws-home-fill-btn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-bold">กรอกในฟอร์มละเอียด</button>
+                </div>
+                ${quickRows ? `<div class="grid grid-cols-1 md:grid-cols-2 gap-2">${quickRows}</div>` : ''}
+                ${pendingBookings.length > 4 ? `<p class="text-[11px] text-slate-600 font-semibold">มีคิวรอเปิดใบงานอีก ${pendingBookings.length - 4} คิว เลือกได้จากช่องด้านบน</p>` : ''}
+              ` : `
+                <p class="text-xs text-slate-600">ยังไม่มีคิวจองออนไลน์ที่ใช้งานอยู่ เมื่อลูกค้าจองผ่าน QR Code รายการจะขึ้นที่นี่อัตโนมัติ</p>
+              `}
+            </div>
+          </div>`;
+        })()}
 
         <!-- Group 1: Daily Operations -->
         <div class="space-y-2">
@@ -962,6 +1025,51 @@
       if (ws.activeSubTab !== 'quick') ws.editingJobId = null;
       render();
     }));
+
+    // Home Quick QR Import actions
+    const doImportBooking = async (bookingId) => {
+      if (!bookingId) return;
+      try {
+        const d = await api('/jobs/import-booking', { method: 'POST', body: JSON.stringify({ bookingId }) });
+        ws.jobs = d.jobs || ws.jobs; ws.customers = d.customers || ws.customers;
+        toast(d.alreadyImported ? `คิว ${bookingId} เปิดใบงานไว้แล้ว (${d.job?.id || ''})` : `สร้างใบงาน ${d.job.id} จากคิว ${bookingId} เรียบร้อย`);
+        render();
+      } catch (err) { toast(err.message); }
+    };
+    const goQuickWithBooking = (bookingId) => {
+      if (!bookingId) return;
+      ws.editingJobId = null;
+      ws.selectedBookingId = bookingId;
+      ws.autoApplyBookingId = bookingId;
+      ws.activeSubTab = 'quick';
+      render();
+    };
+    root.querySelector('#ws-home-import-btn')?.addEventListener('click', () => {
+      const sel = root.querySelector('#ws-home-import-select');
+      doImportBooking(sel ? sel.value : '');
+    });
+    root.querySelector('#ws-home-fill-btn')?.addEventListener('click', () => {
+      const sel = root.querySelector('#ws-home-import-select');
+      goQuickWithBooking(sel ? sel.value : '');
+    });
+    root.querySelectorAll('[data-ws-home-quick-import]').forEach(btn => btn.addEventListener('click', () => {
+      doImportBooking(btn.getAttribute('data-ws-home-quick-import'));
+    }));
+    root.querySelectorAll('[data-ws-home-quick-fill]').forEach(btn => btn.addEventListener('click', () => {
+      goQuickWithBooking(btn.getAttribute('data-ws-home-quick-fill'));
+    }));
+
+    // Auto-apply booking when navigated from Home "แก้ในฟอร์ม"
+    if (ws.activeSubTab === 'quick' && ws.autoApplyBookingId && !ws.editingJobId) {
+      const targetId = ws.autoApplyBookingId;
+      ws.autoApplyBookingId = '';
+      setTimeout(() => {
+        const pick = root.querySelector('#ws-quick-booking-pick');
+        const applyBtn = root.querySelector('#ws-quick-apply-booking');
+        if (pick) pick.value = targetId;
+        if (applyBtn) applyBtn.click();
+      }, 0);
+    }
 
     // Board & Job actions
     root.querySelector('#ws-import-booking-btn')?.addEventListener('click', async () => {
