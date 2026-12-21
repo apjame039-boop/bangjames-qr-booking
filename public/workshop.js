@@ -19,6 +19,8 @@
     closings: [],
     pnl: null,
     pnlYear: String(new Date().getFullYear()),
+    bookings: [],
+    selectedBookingId: '',
     editingJobId: null,
     jobItemsDraft: []
   };
@@ -82,6 +84,17 @@
       ws.expenses = d.expenses || [];
       ws.closings = d.closings || [];
       ws.pnlYear = ws.today.slice(0, 4);
+      try {
+        const bRes = await fetch('/api/bookings', {
+          headers: { 'Authorization': `Bearer ${getToken()}` }
+        });
+        if (bRes.ok) {
+          const bData = await bRes.json();
+          ws.bookings = Array.isArray(bData.bookings) ? bData.bookings : [];
+        }
+      } catch (e) {
+        ws.bookings = [];
+      }
       ws.loaded = true;
       await loadPnl(ws.pnlYear);
       render();
@@ -333,7 +346,7 @@
   function renderTabs(alertsCount) {
     const tabs = [
       { id: 'board', label: 'กระดานงาน' },
-      { id: 'quick', label: '+ เปิดใบงาน' },
+      { id: 'quick', label: '+ ข้อมูลรถลูกค้า' },
       { id: 'alerts', label: `แจ้งเตือน (${alertsCount})` },
       { id: 'inventory', label: 'อะไหล่/สต็อก' },
       { id: 'customers', label: 'รถ/ลูกค้า' },
@@ -360,7 +373,7 @@
     const dueToday = ws.jobs.filter(j => getUrgency(j) === 'due_today').length;
     const debtSum = ws.jobs.filter(j => j.status !== 'cancelled').reduce((s, j) => s + (Number(j.debtAmount) || 0), 0);
 
-    const qrList = (window.state && Array.isArray(window.state.bookings)) ? window.state.bookings.slice(-5).reverse() : [];
+    const qrList = (Array.isArray(ws.bookings) ? ws.bookings : []).filter(b => b.status !== 'cancelled').slice().reverse();
     const importHtml = qrList.length ? `
       <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 flex flex-wrap items-center gap-2 text-xs">
         <span class="font-bold text-slate-700">ดึงคิว QR เป็นใบงาน:</span>
@@ -417,6 +430,11 @@
   function renderQuickJobForm() {
     const editing = ws.editingJobId ? ws.jobs.find(j => j.id === ws.editingJobId) : null;
     const plateOptions = ws.customers.map(c => `<option value="${esc(c.plate)}">${esc(c.customerName)} (${esc(c.brandModel)})</option>`).join('');
+    const qrBookingOptions = (Array.isArray(ws.bookings) ? ws.bookings : [])
+      .filter(b => b.status !== 'cancelled')
+      .slice().reverse()
+      .map(b => `<option value="${esc(b.id)}" ${ws.selectedBookingId === b.id ? 'selected' : ''}>${esc(b.id)} • ${esc(b.customerName || '-')} (${esc(b.plate || b.submodel || '-')}) — ${esc(b.date || '')} ${esc(b.time || '')} น.</option>`)
+      .join('');
     const invOptions = ws.inventory.map(i => `<option value="${esc(i.id)}">[${catLabel(i.category)}] ${esc(i.name)} — ฿${fmt(i.sellPrice)} (เหลือ ${i.stock})</option>`).join('');
     const mechOptions = `<option value="">-- ไม่ระบุช่าง --</option>` + ws.mechanics.map(m => `<option value="${esc(m.id)}" ${editing && editing.mechanicId === m.id ? 'selected' : ''}>${esc(m.name)} (${m.commissionRate}%)</option>`).join('');
 
@@ -434,9 +452,19 @@
     return `
       <form id="ws-job-form" class="space-y-3 text-xs">
         <div class="flex items-center justify-between">
-          <h4 class="font-extrabold text-sm text-slate-900">${editing ? `แก้ไขใบงาน ${esc(editing.id)}` : 'เปิดใบงานบรรทัดเดียว (เลือกทะเบียน ชื่อและเบอร์ขึ้นเอง)'}</h4>
+          <h4 class="font-extrabold text-sm text-slate-900">${editing ? `แก้ไขรายการข้อมูลรถลูกค้า (${esc(editing.id)})` : 'รายการข้อมูลรถลูกค้า'}</h4>
           ${editing ? `<button type="button" id="ws-cancel-edit-job" class="px-2.5 py-1 rounded-lg bg-slate-200 font-bold">ยกเลิกแก้ไข</button>` : ''}
         </div>
+        ${!editing ? `
+        <div class="bg-sky-50 border border-sky-200 rounded-xl p-3 flex flex-wrap items-center gap-2">
+          <span class="font-bold text-sky-900">ดึงข้อมูลจากคิวที่ลูกค้าจอง:</span>
+          <select id="ws-quick-booking-pick" class="flex-1 min-w-[210px] px-2.5 py-1.5 rounded-lg border border-sky-300 bg-white font-semibold text-slate-800">
+            <option value="">-- เลือกคิวจองของลูกค้าเพื่อกรอกอัตโนมัติ --</option>
+            ${qrBookingOptions}
+          </select>
+          <button type="button" id="ws-quick-apply-booking" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold">ใช้ข้อมูลคิวนี้</button>
+        </div>` : ''}
+        <input type="hidden" id="ws-j-source-booking" value="${esc(editing?.sourceBookingId || ws.selectedBookingId || '')}" />
         <div class="grid grid-cols-2 sm:grid-cols-6 gap-2 bg-orange-50/60 p-3 rounded-xl border border-orange-200">
           <div class="col-span-2 sm:col-span-1">
             <label class="font-bold text-slate-700">ทะเบียน *</label>
@@ -850,8 +878,44 @@
       };
       plateIn.addEventListener('change', autofill);
     }
+    root.querySelector('#ws-quick-apply-booking')?.addEventListener('click', () => {
+      const sel = root.querySelector('#ws-quick-booking-pick');
+      const bookingId = sel ? sel.value : '';
+      if (!bookingId) return toast('กรุณาเลือกคิวจองก่อนครับ');
+      const bk = (ws.bookings || []).find(b => b.id === bookingId);
+      if (!bk) return toast('ไม่พบข้อมูลคิวที่เลือก');
+      ws.selectedBookingId = bk.id;
+      const items = (bk.serviceNames || []).map((name, idx) => ({
+        inventoryId: '',
+        name,
+        category: 'labor',
+        qty: 1,
+        costPrice: 0,
+        sellPrice: idx === 0 ? Math.max(0, Number(bk.totalPrice) || 0) : 0
+      }));
+      if (items.length === 0 && (Number(bk.totalPrice) || 0) > 0) {
+        items.push({ inventoryId: '', name: 'ค่าบริการตามคิวจอง', category: 'labor', qty: 1, costPrice: 0, sellPrice: Number(bk.totalPrice) || 0 });
+      }
+      if ((Number(bk.extraFee) || 0) > 0) {
+        items.push({ inventoryId: '', name: bk.extraNote || 'ค่าใช้จ่ายเพิ่มเติม', category: 'part', qty: 1, costPrice: 0, sellPrice: Number(bk.extraFee) || 0 });
+      }
+      ws.jobItemsDraft = items;
+      render();
+      const setVal = (id, v) => { const el = root.querySelector(id); if (el) el.value = v ?? ''; };
+      setVal('#ws-j-source-booking', bk.id);
+      setVal('#ws-j-plate', bk.plate || '');
+      setVal('#ws-j-name', bk.customerName || '');
+      setVal('#ws-j-phone', bk.customerPhone || '');
+      setVal('#ws-j-vtype', 'motorcycle');
+      setVal('#ws-j-model', bk.submodel || bk.modelName || '');
+      setVal('#ws-j-due', bk.date || ws.today);
+      setVal('#ws-j-symptom', (bk.serviceNames || []).join(', ') + (bk.note ? ` (${bk.note})` : ''));
+      if (bk.mileage) setVal('#ws-j-mileage', bk.mileage);
+      if (bk.nextServiceMileage) setVal('#ws-j-nextkm', bk.nextServiceMileage);
+      toast(`ดึงข้อมูลจากคิว ${bk.id} (${bk.customerName || '-'}) เรียบร้อยแล้ว`);
+    });
     root.querySelector('#ws-cancel-edit-job')?.addEventListener('click', () => {
-      ws.editingJobId = null; ws.jobItemsDraft = []; ws.activeSubTab = 'board'; render();
+      ws.editingJobId = null; ws.selectedBookingId = ''; ws.jobItemsDraft = []; ws.activeSubTab = 'board'; render();
     });
     root.querySelector('#ws-add-inv-item')?.addEventListener('click', () => {
       const id = root.querySelector('#ws-pick-inv')?.value;
@@ -889,6 +953,7 @@
     root.querySelector('#ws-job-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const payload = {
+        sourceBookingId: root.querySelector('#ws-j-source-booking')?.value || '',
         plate: root.querySelector('#ws-j-plate').value,
         customerName: root.querySelector('#ws-j-name').value,
         phone: root.querySelector('#ws-j-phone').value,
@@ -911,7 +976,7 @@
           ? await api(`/jobs/${encodeURIComponent(ws.editingJobId)}`, { method: 'PATCH', body: JSON.stringify(payload) })
           : await api('/jobs', { method: 'POST', body: JSON.stringify(payload) });
         ws.jobs = d.jobs; ws.inventory = d.inventory; ws.customers = d.customers;
-        ws.editingJobId = null; ws.jobItemsDraft = []; ws.activeSubTab = 'board';
+        ws.editingJobId = null; ws.selectedBookingId = ''; ws.jobItemsDraft = []; ws.activeSubTab = 'board';
         await loadPnl(ws.pnlYear);
         toast(`บันทึกใบงาน ${d.job.id} และตัดสต็อกเรียบร้อย`);
         render();
