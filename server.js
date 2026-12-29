@@ -784,6 +784,9 @@ app.patch('/api/bookings/:id/status', requireAdmin, async (req, res) => {
   }
 
   await writeBooking(target);
+  if (app.locals && typeof app.locals.syncJobFromBooking === 'function') {
+    try { await app.locals.syncJobFromBooking(target, req); } catch (e) { console.warn('syncJobFromBooking error:', e.message); }
+  }
   res.json({ booking: target });
 });
 

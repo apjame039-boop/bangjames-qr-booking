@@ -31,7 +31,7 @@
     selectedBookingId: '',
     autoApplyBookingId: '',
     editingInvId: null,
-    logCurveDraft: [{ rpm: '', hpBefore: '', hpAfter: '', torqueAfter: '' }, { rpm: '', hpBefore: '', hpAfter: '', torqueAfter: '' }, { rpm: '', hpBefore: '', hpAfter: '', torqueAfter: '' }, { rpm: '', hpBefore: '', hpAfter: '', torqueAfter: '' }, { rpm: '', hpBefore: '', hpAfter: '', torqueAfter: '' }],
+    logCurveDraft: [{ rpm: '', hpBefore: '', hpAfter: '', torqueAfter: '', afr: '' }, { rpm: '', hpBefore: '', hpAfter: '', torqueAfter: '', afr: '' }, { rpm: '', hpBefore: '', hpAfter: '', torqueAfter: '', afr: '' }, { rpm: '', hpBefore: '', hpAfter: '', torqueAfter: '', afr: '' }, { rpm: '', hpBefore: '', hpAfter: '', torqueAfter: '', afr: '' }],
     editingJobId: null,
     jobItemsDraft: []
   };
@@ -1016,6 +1016,10 @@
             <input id="ws-l-tq2" type="number" step="0.1" placeholder="Torque หลัง" class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white" />
             <input id="ws-l-afr" placeholder="AFR (เช่น 12.8)" class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white" />
             <input id="ws-l-rpm" type="number" placeholder="Max RPM" class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white" />
+            <input id="ws-l-speed" type="number" step="0.1" placeholder="Peak Speed (km/h)" class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white" />
+            <input id="ws-l-runtime" placeholder="Run Time (เช่น 00:17.0)" class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white" />
+            <input id="ws-l-hprpm" type="number" placeholder="Peak HP @ RPM" class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white" />
+            <input id="ws-l-tqrqm" type="number" placeholder="Peak Tq @ RPM" class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white" />
           </div>
           <div class="hidden grid grid-cols-3 sm:grid-cols-6 gap-2" id="ws-l-car-fields">
             <input id="ws-l-c1" type="number" placeholder="สูบ1 (PSI)" class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white" />
@@ -1049,6 +1053,7 @@
                     <th class="p-1 text-left">HP ก่อน</th>
                     <th class="p-1 text-left text-orange-400">HP หลัง</th>
                     <th class="p-1 text-left text-sky-400">Torque</th>
+                    <th class="p-1 text-left text-amber-400">AFR</th>
                     <th class="p-1 w-7"></th>
                   </tr>
                 </thead>
@@ -1059,6 +1064,7 @@
                       <td class="p-1"><input type="number" step="0.1" data-curve-idx="${idx}" data-curve-key="hpBefore" value="${esc(pt.hpBefore ?? '')}" placeholder="0.0" class="w-full px-1.5 py-1 rounded bg-slate-800 border border-slate-600 text-white" /></td>
                       <td class="p-1"><input type="number" step="0.1" data-curve-idx="${idx}" data-curve-key="hpAfter" value="${esc(pt.hpAfter ?? '')}" placeholder="0.0" class="w-full px-1.5 py-1 rounded bg-slate-800 border border-orange-500/60 text-orange-300 font-bold" /></td>
                       <td class="p-1"><input type="number" step="0.1" data-curve-idx="${idx}" data-curve-key="torqueAfter" value="${esc(pt.torqueAfter ?? '')}" placeholder="0.0" class="w-full px-1.5 py-1 rounded bg-slate-800 border border-sky-500/50 text-sky-300" /></td>
+                      <td class="p-1"><input type="number" step="0.1" data-curve-idx="${idx}" data-curve-key="afr" value="${esc(pt.afr ?? '')}" placeholder="12.8" class="w-full px-1.5 py-1 rounded bg-slate-800 border border-amber-500/50 text-amber-300" /></td>
                       <td class="p-1 text-center"><button type="button" data-curve-del="${idx}" class="text-rose-400 font-bold">✕</button></td>
                     </tr>`).join('')}
                 </tbody>
@@ -1162,7 +1168,8 @@
         m.classList.add('hidden');
         const msg = `ส่งมอบรถ ${job.plate || job.id} เรียบร้อยแล้วครับ ยอดชำระ ฿${fmt(job.grandTotal)} (${paymentMethod === 'cash' ? 'เงินสด' : 'โอน/พร้อมเพย์'}) ขอบคุณที่ใช้บริการอู่บังเจมส์ครับ`;
         try { await navigator.clipboard.writeText(msg); } catch {}
-        toast(`ปิดงาน & รับเงิน ${job.id} สำเร็จ (คัดลอกข้อความแจ้งลูกค้าแล้ว)`);
+        if (typeof syncBookingsFromServer === 'function') syncBookingsFromServer();
+        toast(`ปิดงาน & รับเงิน ${job.id} และซิงก์คิว QR สำเร็จ`);
         render();
       } catch (err) { toast(err.message); }
     }));
@@ -1299,7 +1306,7 @@
       try {
         const d = await api(`/jobs/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ status: sel.value }) });
         ws.jobs = d.jobs; ws.inventory = d.inventory; ws.customers = d.customers;
-        await loadPnl(ws.pnlYear); toast(`อัปเดตสถานะใบงาน ${id} เรียบร้อย`); render();
+        await loadPnl(ws.pnlYear); if (typeof syncBookingsFromServer === 'function') syncBookingsFromServer(); toast(`อัปเดตสถานะใบงาน ${id} และซิงก์คิว QR เรียบร้อย`); render();
       } catch (err) { toast(err.message); }
     }));
     root.querySelectorAll('[data-ws-edit-job]').forEach(btn => btn.addEventListener('click', () => {
@@ -1527,9 +1534,10 @@
         rpm: pt.rpm !== '' && pt.rpm !== null && pt.rpm !== undefined ? Math.round(Number(pt.rpm)) : null,
         hpBefore: pt.hpBefore !== '' && pt.hpBefore !== null && pt.hpBefore !== undefined ? Number(pt.hpBefore) : null,
         hpAfter: pt.hpAfter !== '' && pt.hpAfter !== null && pt.hpAfter !== undefined ? Number(pt.hpAfter) : null,
-        torqueAfter: pt.torqueAfter !== '' && pt.torqueAfter !== null && pt.torqueAfter !== undefined ? Number(pt.torqueAfter) : null
+        torqueAfter: pt.torqueAfter !== '' && pt.torqueAfter !== null && pt.torqueAfter !== undefined ? Number(pt.torqueAfter) : null,
+        afr: pt.afr !== '' && pt.afr !== null && pt.afr !== undefined ? Number(pt.afr) : null
       }))
-      .filter(pt => pt.rpm !== null && pt.rpm > 0 && (Number.isFinite(pt.hpBefore) || Number.isFinite(pt.hpAfter) || Number.isFinite(pt.torqueAfter)))
+      .filter(pt => pt.rpm !== null && pt.rpm > 0 && (Number.isFinite(pt.hpBefore) || Number.isFinite(pt.hpAfter) || Number.isFinite(pt.torqueAfter) || Number.isFinite(pt.afr)))
       .sort((a, b) => a.rpm - b.rpm);
 
     const updateLiveCurvePreview = () => {
@@ -1543,7 +1551,7 @@
     updateLiveCurvePreview();
 
     const preserveLogFormAndRender = () => {
-      const ids = ['ws-l-type','ws-l-plate','ws-l-model','ws-l-date','ws-l-phone','ws-l-source-booking','ws-l-ecu','ws-l-hp1','ws-l-hp2','ws-l-tq2','ws-l-afr','ws-l-rpm','ws-l-c1','ws-l-c2','ws-l-c3','ws-l-c4','ws-l-c5','ws-l-c6','ws-l-notes'];
+      const ids = ['ws-l-type','ws-l-plate','ws-l-model','ws-l-date','ws-l-phone','ws-l-source-booking','ws-l-ecu','ws-l-hp1','ws-l-hp2','ws-l-tq2','ws-l-afr','ws-l-rpm','ws-l-speed','ws-l-runtime','ws-l-hprpm','ws-l-tqrqm','ws-l-c1','ws-l-c2','ws-l-c3','ws-l-c4','ws-l-c5','ws-l-c6','ws-l-notes'];
       const snap = {};
       ids.forEach(id => { const el = root.querySelector('#' + id); if (el) snap[id] = el.value; });
       render();
@@ -1561,11 +1569,11 @@
     }));
     root.querySelectorAll('[data-curve-del]').forEach(btn => btn.addEventListener('click', () => {
       ws.logCurveDraft.splice(Number(btn.getAttribute('data-curve-del')), 1);
-      if (!ws.logCurveDraft.length) ws.logCurveDraft.push({ rpm: '', hpBefore: '', hpAfter: '', torqueAfter: '' });
+      if (!ws.logCurveDraft.length) ws.logCurveDraft.push({ rpm: '', hpBefore: '', hpAfter: '', torqueAfter: '', afr: '' });
       preserveLogFormAndRender();
     }));
     root.querySelector('#ws-curve-add-row')?.addEventListener('click', () => {
-      ws.logCurveDraft.push({ rpm: '', hpBefore: '', hpAfter: '', torqueAfter: '' });
+      ws.logCurveDraft.push({ rpm: '', hpBefore: '', hpAfter: '', torqueAfter: '', afr: '' });
       preserveLogFormAndRender();
     });
     root.querySelector('#ws-curve-paste-toggle')?.addEventListener('click', () => {
@@ -1581,7 +1589,8 @@
           rpm: parts[0] || '',
           hpBefore: parts[1] || '',
           hpAfter: parts[2] || '',
-          torqueAfter: parts[3] || ''
+          torqueAfter: parts[3] || '',
+          afr: parts[4] || ''
         };
       }).filter(Boolean);
       if (!parsed.length) return toast('ไม่พบตัวเลขที่อ่านได้ ลองรูปแบบ: 4000, 4.2, 4.9, 6.8');
@@ -1597,8 +1606,8 @@
       const maxTq = Math.max(...pts.map(p => Number.isFinite(p.torqueAfter) ? p.torqueAfter : -Infinity));
       const maxRpm = Math.max(...pts.map(p => p.rpm || 0));
       if (Number.isFinite(maxHp1)) root.querySelector('#ws-l-hp1').value = maxHp1;
-      if (Number.isFinite(maxHp2)) root.querySelector('#ws-l-hp2').value = maxHp2;
-      if (Number.isFinite(maxTq)) root.querySelector('#ws-l-tq2').value = maxTq;
+      if (Number.isFinite(maxHp2)) { root.querySelector('#ws-l-hp2').value = maxHp2; const pk = pts.find(p => p.hpAfter === maxHp2); if (pk && root.querySelector('#ws-l-hprpm')) root.querySelector('#ws-l-hprpm').value = pk.rpm; }
+      if (Number.isFinite(maxTq)) { root.querySelector('#ws-l-tq2').value = maxTq; const pk = pts.find(p => p.torqueAfter === maxTq); if (pk && root.querySelector('#ws-l-tqrqm')) root.querySelector('#ws-l-tqrqm').value = pk.rpm; }
       if (maxRpm > 0) root.querySelector('#ws-l-rpm').value = maxRpm;
       toast('ดึงค่า HP / Torque / RPM สูงสุดลงช่องสรุปแล้ว');
     });
@@ -1625,6 +1634,10 @@
             torqueAfter: root.querySelector('#ws-l-tq2')?.value || '',
             afr: root.querySelector('#ws-l-afr')?.value || '',
             maxRpm: root.querySelector('#ws-l-rpm')?.value || '',
+            peakSpeed: root.querySelector('#ws-l-speed')?.value || '',
+            runTime: root.querySelector('#ws-l-runtime')?.value || '',
+            peakHpRpm: root.querySelector('#ws-l-hprpm')?.value || '',
+            peakTorqueRpm: root.querySelector('#ws-l-tqrqm')?.value || '',
             cyl1: root.querySelector('#ws-l-c1')?.value || '',
             cyl2: root.querySelector('#ws-l-c2')?.value || '',
             cyl3: root.querySelector('#ws-l-c3')?.value || '',
@@ -1656,7 +1669,8 @@
         if (job && nextSt === 'done') {
           const msg = `สวัสดีครับคุณ${job.customerName || ''} รถทะเบียน ${job.plate || '-'} (ใบงาน ${job.id}) ทำเสร็จเรียบร้อยพร้อมรับรถแล้วครับ เช็กรายละเอียดได้ที่ ${getTrackUrl(job.id)} ครับ`;
           try { await navigator.clipboard.writeText(msg); } catch {}
-          toast(`อัปเดตเป็น "เสร็จ รอรับรถ" และคัดลอกข้อความแจ้งรับรถแล้ว!`);
+          if (typeof syncBookingsFromServer === 'function') syncBookingsFromServer();
+          toast(`อัปเดตเป็น "เสร็จ รอรับรถ" และซิงก์คิว QR แล้ว!`);
         } else {
           toast(`อัปเดตสถานะ ${id} → ${statusLabel(nextSt)} เรียบร้อย`);
         }
@@ -1791,76 +1805,117 @@
       .slice()
       .sort((a, b) => Number(a.rpm) - Number(b.rpm));
     if (pts.length < 2) return '';
-    const W = 460, H = 220, padL = 42, padR = 18, padT = 22, padB = 34;
+    const W = 540, H = 250, padL = 48, padR = 78, padT = 22, padB = 34;
     const minRpm = Math.min(...pts.map(p => Number(p.rpm)));
     const maxRpm = Math.max(...pts.map(p => Number(p.rpm)));
     const rpmSpan = Math.max(maxRpm - minRpm, 1);
-    const allVals = [];
-    pts.forEach(p => {
-      if (p.hpBefore !== null && p.hpBefore !== undefined && Number.isFinite(Number(p.hpBefore))) allVals.push(Number(p.hpBefore));
-      if (p.hpAfter !== null && p.hpAfter !== undefined && Number.isFinite(Number(p.hpAfter))) allVals.push(Number(p.hpAfter));
-      if (p.torqueAfter !== null && p.torqueAfter !== undefined && Number.isFinite(Number(p.torqueAfter))) allVals.push(Number(p.torqueAfter));
-    });
-    const maxY = Math.max(...allVals, 1) * 1.12;
-    const xOf = (rpm) => padL + ((Number(rpm) - minRpm) / rpmSpan) * (W - padL - padR);
-    const yOf = (val) => H - padB - (Number(val) / maxY) * (H - padT - padB);
 
-    const buildPath = (key) => {
-      const valid = pts.filter(p => p[key] !== null && p[key] !== undefined && p[key] !== '' && Number.isFinite(Number(p[key])));
-      if (valid.length < 2) return { d: '', valid: [] };
-      const d = valid.map((p, i) => `${i === 0 ? 'M' : 'L'} ${xOf(p.rpm).toFixed(1)} ${yOf(p[key]).toFixed(1)}`).join(' ');
-      return { d, valid };
+    const hpVals = [];
+    const tqVals = [];
+    const afrVals = [];
+    pts.forEach(p => {
+      if (p.hpBefore !== null && p.hpBefore !== undefined && Number.isFinite(Number(p.hpBefore))) hpVals.push(Number(p.hpBefore));
+      if (p.hpAfter !== null && p.hpAfter !== undefined && Number.isFinite(Number(p.hpAfter))) hpVals.push(Number(p.hpAfter));
+      if (p.torqueAfter !== null && p.torqueAfter !== undefined && Number.isFinite(Number(p.torqueAfter))) tqVals.push(Number(p.torqueAfter));
+      if (p.afr !== null && p.afr !== undefined && Number.isFinite(Number(p.afr))) afrVals.push(Number(p.afr));
+    });
+    const maxHp = Math.max(...hpVals, 10) * 1.15;
+    const maxTq = Math.max(...tqVals, 10) * 1.15;
+    const minAfr = 10, maxAfr = 20;
+
+    const xOf = (rpm) => padL + ((Number(rpm) - minRpm) / rpmSpan) * (W - padL - padR);
+    const yHp = (v) => H - padB - (Math.max(0, Number(v)) / maxHp) * (H - padT - padB);
+    const yTq = (v) => H - padB - (Math.max(0, Number(v)) / maxTq) * (H - padT - padB);
+    const yAfr = (v) => H - padB - (Math.min(maxAfr, Math.max(minAfr, Number(v))) - minAfr) / (maxAfr - minAfr) * (H - padT - padB);
+
+    const smoothPath = (valid, yFn) => {
+      if (valid.length < 2) return '';
+      const coords = valid.map(p => [xOf(p.rpm), yFn(p.__v)]);
+      let d = `M ${coords[0][0].toFixed(1)} ${coords[0][1].toFixed(1)}`;
+      for (let i = 1; i < coords.length; i++) {
+        const prev = coords[i - 1], cur = coords[i];
+        const mx = ((prev[0] + cur[0]) / 2).toFixed(1);
+        d += ` C ${mx} ${prev[1].toFixed(1)}, ${mx} ${cur[1].toFixed(1)}, ${cur[0].toFixed(1)} ${cur[1].toFixed(1)}`;
+      }
+      return d;
     };
 
-    const pBefore = buildPath('hpBefore');
-    const pAfter = buildPath('hpAfter');
-    const pTq = buildPath('torqueAfter');
+    const getValid = (key) => pts
+      .filter(p => p[key] !== null && p[key] !== undefined && p[key] !== '' && Number.isFinite(Number(p[key])))
+      .map(p => ({ rpm: Number(p.rpm), __v: Number(p[key]) }));
 
-    const areaAfter = pAfter.valid.length >= 2
-      ? `${pAfter.d} L ${xOf(pAfter.valid[pAfter.valid.length - 1].rpm).toFixed(1)} ${(H - padB).toFixed(1)} L ${xOf(pAfter.valid[0].rpm).toFixed(1)} ${(H - padB).toFixed(1)} Z`
+    const vBefore = getValid('hpBefore');
+    const vAfter = getValid('hpAfter');
+    const vTq = getValid('torqueAfter');
+    const vAfr = getValid('afr');
+
+    const dBefore = smoothPath(vBefore, yHp);
+    const dAfter = smoothPath(vAfter, yHp);
+    const dTq = smoothPath(vTq, yTq);
+    const dAfr = smoothPath(vAfr, yAfr);
+
+    const areaAfter = vAfter.length >= 2
+      ? `${dAfter} L ${xOf(vAfter[vAfter.length - 1].rpm).toFixed(1)} ${(H - padB).toFixed(1)} L ${xOf(vAfter[0].rpm).toFixed(1)} ${(H - padB).toFixed(1)} Z`
       : '';
 
-    const yTicks = [0, 0.25, 0.5, 0.75, 1].map(f => {
-      const val = maxY * f;
-      const y = yOf(val);
-      return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#334155" stroke-width="1" stroke-dasharray="${f === 0 ? '' : '3 3'}" />
-              <text x="${padL - 6}" y="${(y + 3).toFixed(1)}" text-anchor="end" fill="#94a3b8" font-size="10">${val.toFixed(val < 20 ? 1 : 0)}</text>`;
+    // Grid & triple Y-axes
+    const gridTicks = [0, 0.25, 0.5, 0.75, 1].map(f => {
+      const y = H - padB - f * (H - padT - padB);
+      const hv = maxHp * f;
+      const tv = maxTq * f;
+      const av = minAfr + (maxAfr - minAfr) * f;
+      return `
+        <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#1e293b" stroke-width="1" />
+        <text x="${padL - 7}" y="${(y + 3).toFixed(1)}" text-anchor="end" fill="#60a5fa" font-size="9.5" font-weight="bold">${hv.toFixed(hv < 20 ? 1 : 0)}</text>
+        <text x="${W - padR + 7}" y="${(y + 3).toFixed(1)}" text-anchor="start" fill="#e2e8f0" font-size="9.5" font-weight="bold">${tv.toFixed(tv < 20 ? 1 : 0)}</text>
+        <text x="${W - 6}" y="${(y + 3).toFixed(1)}" text-anchor="end" fill="#f59e0b" font-size="9">${av.toFixed(1)}</text>`;
     }).join('');
 
-    const xTicks = [0, 0.33, 0.66, 1].map(f => {
+    const xTicks = [0, 0.25, 0.5, 0.75, 1].map(f => {
       const r = Math.round(minRpm + rpmSpan * f);
       const x = xOf(r);
-      return `<text x="${x.toFixed(1)}" y="${H - 12}" text-anchor="middle" fill="#94a3b8" font-size="10">${r}</text>`;
+      return `<text x="${x.toFixed(1)}" y="${H - 13}" text-anchor="middle" fill="#94a3b8" font-size="10" font-weight="bold">${(r / 1000).toFixed(r % 1000 === 0 ? 0 : 1)}k</text>`;
     }).join('');
 
-    const peakDot = (valid, key, color, label) => {
+    const peakMark = (valid, yFn, color) => {
       if (!valid.length) return '';
-      const best = valid.reduce((a, b) => Number(b[key]) > Number(a[key]) ? b : a);
-      const cx = xOf(best.rpm), cy = yOf(best[key]);
-      return `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4" fill="${color}" stroke="#0f172a" stroke-width="1.5" />
-              <text x="${Math.min(W - 36, Math.max(padL + 16, cx)).toFixed(1)}" y="${Math.max(12, cy - 8).toFixed(1)}" text-anchor="middle" fill="${color}" font-size="10" font-weight="bold">${Number(best[key]).toFixed(1)} ${label}</text>`;
+      const best = valid.reduce((a, b) => b.__v > a.__v ? b : a);
+      const cx = xOf(best.rpm), cy = yFn(best.__v);
+      return `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="7" fill="${color}" fill-opacity="0.25" />
+              <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.5" fill="${color}" stroke="#020617" stroke-width="1.5" />`;
     };
 
     return `
-      <div class="bg-slate-950 rounded-xl p-2.5 border border-slate-700">
+      <div class="bg-[#020b1f] rounded-xl p-2 border border-blue-900/70 shadow-inner">
         <div class="flex flex-wrap items-center justify-between gap-2 text-[10px] mb-1 px-1">
-          <span class="font-extrabold text-slate-200">เส้นกราฟไดโน่ (HP / Torque vs RPM)</span>
+          <span class="font-extrabold tracking-wider text-blue-300">LIVE RUN GRAPH</span>
           <div class="flex flex-wrap gap-2.5 font-bold">
-            ${pBefore.d ? '<span class="text-slate-400">--- HP ก่อน</span>' : ''}
-            ${pAfter.d ? '<span class="text-orange-400">━ HP หลัง</span>' : ''}
-            ${pTq.d ? '<span class="text-sky-400">━ Torque</span>' : ''}
+            ${dBefore ? '<span class="text-slate-400">--- HP ก่อน</span>' : ''}
+            ${dAfter ? '<span class="text-sky-400">━ POWER (HP)</span>' : ''}
+            ${dTq ? '<span class="text-slate-100">━ TORQUE (Nm)</span>' : ''}
+            ${dAfr ? '<span class="text-amber-400">━ AFR</span>' : ''}
           </div>
         </div>
-        <svg viewBox="0 0 ${W} ${H}" class="w-full h-52">
-          ${yTicks}
+        <svg viewBox="0 0 ${W} ${H}" class="w-full h-56 sm:h-64">
+          <defs>
+            <linearGradient id="jktHpGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.45" />
+              <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0.02" />
+            </linearGradient>
+          </defs>
+          <rect x="${padL}" y="${padT}" width="${W - padL - padR}" height="${H - padT - padB}" fill="#04102a" stroke="#1d4ed8" stroke-opacity="0.4" />
+          ${gridTicks}
           ${xTicks}
-          <text x="${W / 2}" y="${H - 1}" text-anchor="middle" fill="#64748b" font-size="9">รอบเครื่องยนต์ (RPM)</text>
-          ${areaAfter ? `<path d="${areaAfter}" fill="rgba(249,115,22,0.16)" />` : ''}
-          ${pBefore.d ? `<path d="${pBefore.d}" fill="none" stroke="#94a3b8" stroke-width="2.2" stroke-dasharray="5 4" stroke-linejoin="round" stroke-linecap="round" />` : ''}
-          ${pTq.d ? `<path d="${pTq.d}" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" />` : ''}
-          ${pAfter.d ? `<path d="${pAfter.d}" fill="none" stroke="#f97316" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />` : ''}
-          ${pAfter.valid.length ? peakDot(pAfter.valid, 'hpAfter', '#fb923c', 'HP') : ''}
-          ${pBefore.valid.length ? peakDot(pBefore.valid, 'hpBefore', '#cbd5e1', '') : ''}
+          <text x="12" y="${H / 2}" transform="rotate(-90 12 ${H / 2})" text-anchor="middle" fill="#38bdf8" font-size="9.5" font-weight="bold">POWER (HP)</text>
+          <text x="${W - 34}" y="${H / 2}" transform="rotate(90 ${W - 34} ${H / 2})" text-anchor="middle" fill="#f8fafc" font-size="9.5" font-weight="bold">TORQUE (Nm)</text>
+          <text x="${W / 2}" y="${H - 1}" text-anchor="middle" fill="#64748b" font-size="9">ENGINE RPM (×1,000)</text>
+          ${areaAfter ? `<path d="${areaAfter}" fill="url(#jktHpGrad)" />` : ''}
+          ${dBefore ? `<path d="${dBefore}" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="5 4" stroke-linecap="round" />` : ''}
+          ${dTq ? `<path d="${dTq}" fill="none" stroke="#e2e8f0" stroke-width="2.6" stroke-linecap="round" />` : ''}
+          ${dAfr ? `<path d="${dAfr}" fill="none" stroke="#f59e0b" stroke-width="2" stroke-dasharray="4 3" stroke-linecap="round" />` : ''}
+          ${dAfter ? `<path d="${dAfter}" fill="none" stroke="#38bdf8" stroke-width="3.2" stroke-linecap="round" />` : ''}
+          ${peakMark(vAfter, yHp, '#38bdf8')}
+          ${peakMark(vTq, yTq, '#f8fafc')}
         </svg>
       </div>`;
   }
@@ -1909,9 +1964,9 @@
         ${renderDynoCurveSvg(it.curvePoints)}
         <div class="overflow-x-auto rounded-lg border border-slate-200">
           <table class="w-full text-[11px] border-collapse">
-            <thead><tr class="bg-slate-900 text-white"><th class="p-1.5 text-left">RPM</th><th class="p-1.5 text-right">HP ก่อน</th><th class="p-1.5 text-right text-orange-400">HP หลัง</th><th class="p-1.5 text-right text-sky-400">Torque</th></tr></thead>
+            <thead><tr class="bg-slate-900 text-white"><th class="p-1.5 text-left">RPM</th><th class="p-1.5 text-right">HP ก่อน</th><th class="p-1.5 text-right text-orange-400">HP หลัง</th><th class="p-1.5 text-right text-slate-200">Torque</th><th class="p-1.5 text-right text-amber-400">AFR</th></tr></thead>
             <tbody class="divide-y divide-slate-100">
-              ${it.curvePoints.map(pt => `<tr class="bg-white"><td class="p-1.5 font-bold">${pt.rpm}</td><td class="p-1.5 text-right text-slate-600">${pt.hpBefore ?? '-'}</td><td class="p-1.5 text-right font-extrabold text-orange-600">${pt.hpAfter ?? '-'}</td><td class="p-1.5 text-right text-sky-700">${pt.torqueAfter ?? '-'}</td></tr>`).join('')}
+              ${it.curvePoints.map(pt => `<tr class="bg-white"><td class="p-1.5 font-bold">${pt.rpm}</td><td class="p-1.5 text-right text-slate-600">${pt.hpBefore ?? '-'}</td><td class="p-1.5 text-right font-extrabold text-orange-600">${pt.hpAfter ?? '-'}</td><td class="p-1.5 text-right text-slate-700">${pt.torqueAfter ?? '-'}</td><td class="p-1.5 text-right text-amber-700">${pt.afr ?? '-'}</td></tr>`).join('')}
             </tbody>
           </table>
         </div>
@@ -1928,23 +1983,55 @@
         <div class="p-2 rounded-lg bg-slate-100 border border-slate-200"><div class="text-[10px] text-slate-500">Max RPM</div><div class="font-extrabold text-slate-900">${it.maxRpm ?? '-'}</div></div>
       </div>`;
 
+    const telemetryHeader = it.type !== 'car_engine' ? `
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-center">
+        <div class="bg-[#04102a] border border-blue-700/70 rounded-lg p-2">
+          <div class="text-[9px] font-bold text-blue-300">ENGINE RPM</div>
+          <div class="text-sm sm:text-base font-extrabold text-white">${it.maxRpm ? Number(it.maxRpm).toLocaleString() : '-'} <span class="text-[9px] text-blue-400">rpm</span></div>
+        </div>
+        <div class="bg-[#04102a] border border-blue-700/70 rounded-lg p-2">
+          <div class="text-[9px] font-bold text-blue-300">SPEED</div>
+          <div class="text-sm sm:text-base font-extrabold text-white">${it.peakSpeed ?? '-'} <span class="text-[9px] text-blue-400">km/h</span></div>
+        </div>
+        <div class="bg-[#04102a] border border-sky-500 rounded-lg p-2 shadow-inner">
+          <div class="text-[9px] font-bold text-sky-300">HP</div>
+          <div class="text-sm sm:text-base font-extrabold text-sky-300">${it.hpAfter ?? '-'} <span class="text-[9px]">hp</span></div>
+        </div>
+        <div class="bg-[#04102a] border border-blue-700/70 rounded-lg p-2">
+          <div class="text-[9px] font-bold text-slate-300">TORQUE</div>
+          <div class="text-sm sm:text-base font-extrabold text-white">${it.torqueAfter ?? '-'} <span class="text-[9px] text-slate-400">Nm</span></div>
+        </div>
+        <div class="col-span-2 sm:col-span-1 bg-[#04102a] border border-amber-500/70 rounded-lg p-2">
+          <div class="text-[9px] font-bold text-amber-400">AFR (λ)</div>
+          <div class="text-sm sm:text-base font-extrabold text-amber-300">${esc(it.afr || '—')}</div>
+        </div>
+      </div>
+      <div class="bg-[#030b1c] border border-blue-900 rounded-lg px-2.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-200">
+        <span class="font-extrabold text-sky-400">FINAL RESULT ///</span>
+        <span>PEAK HP <strong class="text-white">${it.hpAfter ?? '-'}</strong>${it.peakHpRpm ? ` @ ${Number(it.peakHpRpm).toLocaleString()} rpm` : ''}</span>
+        <span>PEAK TORQUE <strong class="text-white">${it.torqueAfter ?? '-'}</strong>${it.peakTorqueRpm ? ` @ ${Number(it.peakTorqueRpm).toLocaleString()} rpm` : ''}</span>
+        <span>MAX RPM <strong class="text-white">${it.maxRpm ? Number(it.maxRpm).toLocaleString() : '-'}</strong></span>
+        ${it.runTime ? `<span>RUN TIME <strong class="text-white">${esc(it.runTime)}</strong></span>` : ''}
+      </div>` : '';
+
     m.innerHTML = `
-      <div class="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200">
-        <div class="bg-slate-900 text-white px-4 py-3 border-b-2 border-orange-500 flex items-center justify-between gap-2 sticky top-0">
+      <div class="bg-[#020817] text-white rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto shadow-2xl border border-blue-800/80">
+        <div class="bg-gradient-to-r from-[#020b1f] via-[#07193d] to-[#020b1f] px-4 py-3 border-b-2 border-orange-500 flex items-center justify-between gap-2 sticky top-0 z-10">
           <div>
-            <p class="text-[10px] font-bold text-orange-400">อู่บังเจมส์ รีแมพ & เซอร์วิส (JKT Dyno)</p>
-            <h3 class="text-sm font-extrabold">${esc(it.model || '-')}${it.plate ? ` • ${esc(it.plate)}` : ''}</h3>
+            <p class="text-[10px] font-bold tracking-wider text-orange-400">JKT DYNO • CUSTOMER DISPLAY // DYNO TELEMETRY</p>
+            <h3 class="text-sm sm:text-base font-extrabold text-white">${esc(it.model || '-')}${it.plate ? ` • ${esc(it.plate)}` : ''}</h3>
           </div>
           <button type="button" id="jkt-dyno-modal-close" class="px-3 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold">ปิด</button>
         </div>
-        <div class="p-4 space-y-3 text-xs">
+        <div class="p-3 sm:p-4 space-y-2.5 text-xs">
+          ${telemetryHeader}
           ${graphImgHtml}
           ${hasCurve ? '' : chartSvg}
-          ${carHtml}
-          <div class="bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-slate-700 space-y-0.5">
-            ${it.ecuFile ? `<p><strong>ไฟล์จูน/ECU:</strong> ${esc(it.ecuFile)}</p>` : ''}
-            <p><strong>วันที่บันทึก:</strong> ${esc(it.date || '-')}</p>
-            ${it.notes ? `<p><strong>หมายเหตุ/สเปก:</strong> ${esc(it.notes)}</p>` : ''}
+          ${it.type === 'car_engine' ? carHtml : ''}
+          <div class="bg-[#04102a] border border-blue-900 rounded-xl p-2.5 text-slate-300 space-y-0.5 text-[11px]">
+            ${it.ecuFile ? `<p><strong class="text-white">ไฟล์จูน/ECU:</strong> ${esc(it.ecuFile)}</p>` : ''}
+            <p><strong class="text-white">วันที่บันทึก:</strong> ${esc(it.date || '-')}</p>
+            ${it.notes ? `<p><strong class="text-white">หมายเหตุ/สเปก:</strong> ${esc(it.notes)}</p>` : ''}
           </div>
         </div>
       </div>`;

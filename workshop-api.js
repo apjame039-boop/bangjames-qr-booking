@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 
 module.exports = function mountWorkshopApi(app, ctx) {
-  const { requireAdmin, pgPool, DATA_DIR, readBookings, getBangkokNow } = ctx;
+  const { requireAdmin, pgPool, DATA_DIR, readBookings, writeBooking, getBangkokNow } = ctx;
 
   const KEYS = {
     customers: 'workshop_customers',
@@ -578,6 +578,53 @@ module.exports = function mountWorkshopApi(app, ctx) {
     }
   });
 
+  function mapJobStatusToBooking(st) {
+    if (st === 'done' || st === 'delivered') return 'done';
+    if (st === 'in_progress' || st === 'waiting_parts') return 'in_progress';
+    if (st === 'cancelled') return 'cancelled';
+    return 'waiting';
+  }
+
+  async function syncBookingFromJob(job) {
+    if (!job || !job.sourceBookingId || typeof writeBooking !== 'function') return;
+    const bookings = await readBookings();
+    const bk = bookings.find(b => String(b.id || '').toUpperCase() === String(job.sourceBookingId || '').toUpperCase());
+    if (!bk) return;
+    const mapped = mapJobStatusToBooking(job.status);
+    let changed = false;
+    if (bk.status !== mapped) { bk.status = mapped; changed = true; }
+    if ((job.status === 'done' || job.status === 'delivered') && (job.paymentMethod === 'cash' || job.paymentMethod === 'transfer') && bk.paymentMethod !== job.paymentMethod) {
+      bk.paymentMethod = job.paymentMethod; changed = true;
+    }
+    if (changed) await writeBooking(bk);
+  }
+
+  if (app && app.locals) {
+    app.locals.syncJobFromBooking = async (booking, req) => {
+      if (!booking || !booking.id) return;
+      const jobs = await readStore(KEYS.jobs, req);
+      const linked = jobs.filter(j => String(j.sourceBookingId || '').toUpperCase() === String(booking.id).toUpperCase());
+      if (!linked.length) return;
+      const today = getBangkokNow().date;
+      let changed = false;
+      for (const j of linked) {
+        if (booking.status === 'done') {
+          if (j.status !== 'done' && j.status !== 'delivered') { j.status = 'done'; changed = true; }
+          if (!j.doneDate) { j.doneDate = today; changed = true; }
+          if ((booking.paymentMethod === 'cash' || booking.paymentMethod === 'transfer') && !j.paymentMethod) { j.paymentMethod = booking.paymentMethod; changed = true; }
+        } else if (booking.status === 'in_progress') {
+          if (j.status === 'waiting') { j.status = 'in_progress'; changed = true; }
+        } else if (booking.status === 'waiting') {
+          if (j.status !== 'waiting' && j.status !== 'cancelled') { j.status = 'waiting'; changed = true; }
+        } else if (booking.status === 'cancelled') {
+          if (j.status !== 'cancelled') { j.status = 'cancelled'; changed = true; }
+        }
+        j.updatedAt = new Date().toISOString();
+      }
+      if (changed) await writeStore(KEYS.jobs, jobs, req);
+    };
+  }
+
   app.patch('/api/workshop/jobs/:id', requireAdmin, async (req, res) => {
     try {
       const b = req.body || {};
@@ -621,6 +668,7 @@ module.exports = function mountWorkshopApi(app, ctx) {
       const inventory = await adjustInventoryStock(prevItems, nextItems, req);
 
       await writeStore(KEYS.jobs, jobs, req);
+      await syncBookingFromJob(target);
       await upsertCustomerFromJob(target, req);
       const customers = await readStore(KEYS.customers, req);
 
@@ -780,9 +828,10 @@ module.exports = function mountWorkshopApi(app, ctx) {
                 rpm: pt && pt.rpm !== '' && pt.rpm !== null && pt.rpm !== undefined ? Math.max(0, Math.round(cleanNum(pt.rpm, 0))) : null,
                 hpBefore: pt && pt.hpBefore !== '' && pt.hpBefore !== null && pt.hpBefore !== undefined ? Number(cleanNum(pt.hpBefore, 0).toFixed(2)) : null,
                 hpAfter: pt && pt.hpAfter !== '' && pt.hpAfter !== null && pt.hpAfter !== undefined ? Number(cleanNum(pt.hpAfter, 0).toFixed(2)) : null,
-                torqueAfter: pt && pt.torqueAfter !== '' && pt.torqueAfter !== null && pt.torqueAfter !== undefined ? Number(cleanNum(pt.torqueAfter, 0).toFixed(2)) : null
+                torqueAfter: pt && pt.torqueAfter !== '' && pt.torqueAfter !== null && pt.torqueAfter !== undefined ? Number(cleanNum(pt.torqueAfter, 0).toFixed(2)) : null,
+                afr: pt && pt.afr !== '' && pt.afr !== null && pt.afr !== undefined ? Number(cleanNum(pt.afr, 0).toFixed(2)) : null
               }))
-              .filter(pt => pt.rpm !== null && pt.rpm > 0 && (pt.hpBefore !== null || pt.hpAfter !== null || pt.torqueAfter !== null))
+              .filter(pt => pt.rpm !== null && pt.rpm > 0 && (pt.hpBefore !== null || pt.hpAfter !== null || pt.torqueAfter !== null || pt.afr !== null))
               .sort((a, b2) => a.rpm - b2.rpm)
               .slice(0, 60)
           : [],
@@ -795,6 +844,10 @@ module.exports = function mountWorkshopApi(app, ctx) {
         torqueAfter: b.torqueAfter !== '' && b.torqueAfter !== undefined ? cleanNum(b.torqueAfter, 0) : null,
         afr: String(b.afr || '').trim(),
         maxRpm: b.maxRpm !== '' && b.maxRpm !== undefined ? roundMoney(b.maxRpm) : null,
+        peakSpeed: b.peakSpeed !== '' && b.peakSpeed !== undefined ? Number(cleanNum(b.peakSpeed, 0).toFixed(1)) : null,
+        runTime: String(b.runTime || '').trim(),
+        peakHpRpm: b.peakHpRpm !== '' && b.peakHpRpm !== undefined ? roundMoney(b.peakHpRpm) : null,
+        peakTorqueRpm: b.peakTorqueRpm !== '' && b.peakTorqueRpm !== undefined ? roundMoney(b.peakTorqueRpm) : null,
         // Car engine compression fields
         mileage: b.mileage !== '' && b.mileage !== undefined ? roundMoney(b.mileage) : null,
         cyl1: b.cyl1 !== '' && b.cyl1 !== undefined ? cleanNum(b.cyl1, 0) : null,
@@ -984,6 +1037,10 @@ module.exports = function mountWorkshopApi(app, ctx) {
             torqueAfter: l.torqueAfter ?? null,
             afr: l.afr || '',
             maxRpm: l.maxRpm ?? null,
+            peakSpeed: l.peakSpeed ?? null,
+            runTime: l.runTime || '',
+            peakHpRpm: l.peakHpRpm ?? null,
+            peakTorqueRpm: l.peakTorqueRpm ?? null,
             notes: l.notes || '',
             hasGraph: Array.isArray(l.curvePoints) && l.curvePoints.length >= 2,
             curvePoints: Array.isArray(l.curvePoints) ? l.curvePoints : []
@@ -1117,6 +1174,7 @@ module.exports = function mountWorkshopApi(app, ctx) {
       job.doneDate = job.doneDate || getBangkokNow().date;
       job.updatedAt = new Date().toISOString();
       await writeStore(KEYS.jobs, jobs, req);
+      await syncBookingFromJob(job);
       const inventory = await readStore(KEYS.inventory, req);
       const customers = await readStore(KEYS.customers, req);
       res.json({ ok: true, job, jobs, inventory, customers });
@@ -1192,6 +1250,10 @@ module.exports = function mountWorkshopApi(app, ctx) {
             torqueAfter: l.torqueAfter ?? null,
             afr: l.afr || '',
             maxRpm: l.maxRpm ?? null,
+            peakSpeed: l.peakSpeed ?? null,
+            runTime: l.runTime || '',
+            peakHpRpm: l.peakHpRpm ?? null,
+            peakTorqueRpm: l.peakTorqueRpm ?? null,
             cyl1: l.cyl1 ?? null,
             cyl2: l.cyl2 ?? null,
             cyl3: l.cyl3 ?? null,
