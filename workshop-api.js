@@ -12,7 +12,9 @@ module.exports = function mountWorkshopApi(app, ctx) {
     projects: 'workshop_projects',
     logs: 'workshop_logs',
     expenses: 'workshop_expenses',
-    closings: 'workshop_daily_closings'
+    closings: 'workshop_daily_closings',
+    presets: 'workshop_presets',
+    loyalty: 'workshop_loyalty'
   };
 
   function tenantKey(req, key) {
@@ -67,6 +69,48 @@ module.exports = function mountWorkshopApi(app, ctx) {
       case KEYS.expenses:
         return [];
       case KEYS.closings:
+        return [];
+      case KEYS.presets:
+        return [
+          {
+            id: 'PRE-001',
+            name: 'เช็คระยะ Wave มาตรฐาน',
+            desc: 'น้ำมันเครื่อง + แหวนรอง + เช็คระบบไฟ/เบรก/โซ่',
+            items: [
+              { inventoryId: '', name: 'น้ำมันเครื่องสังเคราะห์ 0.8L', category: 'fluid', qty: 1, costPrice: 120, sellPrice: 220 },
+              { inventoryId: '', name: 'ค่าแรงเช็คระยะ & ตั้งโซ่', category: 'labor', qty: 1, costPrice: 0, sellPrice: 150 }
+            ]
+          },
+          {
+            id: 'PRE-002',
+            name: 'รีแมพ + จูนไดโน่',
+            desc: 'รีแมพกล่อง ECU ตรงรุ่น + วิ่งวัดแรงม้าไดโน่',
+            items: [
+              { inventoryId: '', name: 'รีแมพกล่อง ECU ตรงรุ่น', category: 'labor', qty: 1, costPrice: 0, sellPrice: 1200 },
+              { inventoryId: '', name: 'วิ่งจูน & วัดแรงม้าไดโน่', category: 'labor', qty: 1, costPrice: 0, sellPrice: 500 }
+            ]
+          },
+          {
+            id: 'PRE-003',
+            name: 'เช็คระยะ PCX / Lead / Giorno+',
+            desc: 'น้ำมันเครื่อง + น้ำมันเฟืองท้าย + เช็คชุดข้าง CVT',
+            items: [
+              { inventoryId: '', name: 'น้ำมันเครื่องสังเคราะห์ 1L', category: 'fluid', qty: 1, costPrice: 160, sellPrice: 290 },
+              { inventoryId: '', name: 'น้ำมันเฟืองท้าย', category: 'fluid', qty: 1, costPrice: 40, sellPrice: 80 },
+              { inventoryId: '', name: 'ค่าแรงเช็คระยะ + เป่าชุดข้าง', category: 'labor', qty: 1, costPrice: 0, sellPrice: 200 }
+            ]
+          },
+          {
+            id: 'PRE-004',
+            name: 'ไล่ข้าง / อัพสเต็ป',
+            desc: 'ตรวจเช็คชาม เม็ด สปริง สายพาน และจูนอาการ',
+            items: [
+              { inventoryId: '', name: 'ชุดเม็ดแต่ง / สปริงคลัทช์', category: 'accessory', qty: 1, costPrice: 250, sellPrice: 450 },
+              { inventoryId: '', name: 'ค่าแรงไล่ข้าง & ทดสอบ', category: 'labor', qty: 1, costPrice: 0, sellPrice: 350 }
+            ]
+          }
+        ];
+      case KEYS.loyalty:
         return [];
       default:
         return [];
@@ -330,7 +374,7 @@ module.exports = function mountWorkshopApi(app, ctx) {
   // Bootstrap all data in one call
   app.get('/api/workshop/bootstrap', requireAdmin, async (req, res) => {
     try {
-      const [customers, inventory, mechanics, jobs, projects, logs, expenses, closings] = await Promise.all([
+      const [customers, inventory, mechanics, jobs, projects, logs, expenses, closings, presets, loyalty] = await Promise.all([
         readStore(KEYS.customers, req),
         readStore(KEYS.inventory, req),
         readStore(KEYS.mechanics, req),
@@ -338,7 +382,9 @@ module.exports = function mountWorkshopApi(app, ctx) {
         readStore(KEYS.projects, req),
         readStore(KEYS.logs, req),
         readStore(KEYS.expenses, req),
-        readStore(KEYS.closings, req)
+        readStore(KEYS.closings, req),
+        readStore(KEYS.presets, req),
+        readStore(KEYS.loyalty, req)
       ]);
       res.json({
         today: getBangkokNow().date,
@@ -350,7 +396,9 @@ module.exports = function mountWorkshopApi(app, ctx) {
         projects,
         logs,
         expenses,
-        closings
+        closings,
+        presets,
+        loyalty
       });
     } catch (err) {
       console.error('workshop bootstrap error:', err);
@@ -892,6 +940,172 @@ module.exports = function mountWorkshopApi(app, ctx) {
       res.json({ year, months });
     } catch (err) {
       res.status(500).json({ error: 'คำนวณงบกำไรขาดทุนไม่สำเร็จ' });
+    }
+  });
+  // Public privacy-safe Dyno/Tune Showcase (for customer booking page)
+  app.get('/api/workshop/public-showcase', async (req, res) => {
+    try {
+      const logs = await readStore(KEYS.logs, req);
+      const items = logs
+        .filter(l => l && l.model)
+        .slice(-12)
+        .reverse()
+        .map(l => {
+          const hp1 = Number(l.hpBefore);
+          const hp2 = Number(l.hpAfter);
+          const hpGain = (Number.isFinite(hp1) && Number.isFinite(hp2) && hp1 > 0 && hp2 > 0)
+            ? Number((hp2 - hp1).toFixed(1))
+            : null;
+          const hpPct = (hpGain !== null && hp1 > 0) ? Math.round((hpGain / hp1) * 100) : null;
+          return {
+            id: l.id,
+            type: l.type || 'moto_dyno',
+            model: l.model,
+            date: l.date || '',
+            ecuFile: l.ecuFile || '',
+            hpBefore: l.hpBefore ?? null,
+            hpAfter: l.hpAfter ?? null,
+            hpGain,
+            hpPct,
+            torqueAfter: l.torqueAfter ?? null,
+            afr: l.afr || '',
+            maxRpm: l.maxRpm ?? null,
+            notes: l.notes || ''
+          };
+        });
+      res.json({ items });
+    } catch (err) {
+      res.status(500).json({ error: 'โหลดผลงานจูนไม่สำเร็จ' });
+    }
+  });
+
+  // Public Loyalty Stamps Lookup by phone (privacy-safe)
+  const normPhone = (p) => String(p || '').replace(/\D/g, '');
+  app.get('/api/workshop/public-loyalty', async (req, res) => {
+    try {
+      const rawPhone = normPhone(req.query.phone);
+      if (rawPhone.length < 6) return res.json({ found: false, totalVisits: 0, stamps: 0, target: 5, rewardsAvailable: 0, redeemedCount: 0 });
+      const [jobs, loyalty] = await Promise.all([
+        readStore(KEYS.jobs, req),
+        readStore(KEYS.loyalty, req)
+      ]);
+      const matched = jobs.filter(j => (j.status === 'done' || j.status === 'delivered') && normPhone(j.phone).endsWith(rawPhone.slice(-8)));
+      const totalVisits = matched.length;
+      const rec = loyalty.find(x => normPhone(x.phone) === rawPhone || (rawPhone.length >= 8 && normPhone(x.phone).endsWith(rawPhone.slice(-8))));
+      const redeemedCount = rec ? Math.max(0, Math.floor(cleanNum(rec.redeemedCount, 0))) : 0;
+      const spentStamps = redeemedCount * 5;
+      const remaining = Math.max(0, totalVisits - spentStamps);
+      const rewardsAvailable = Math.floor(remaining / 5);
+      const stamps = remaining % 5;
+      const lastJob = matched.slice().sort((a, b) => String(b.doneDate || b.createdDate || '').localeCompare(String(a.doneDate || a.createdDate || '')))[0];
+      res.json({
+        found: totalVisits > 0,
+        lastModel: lastJob ? (lastJob.brandModel || '') : '',
+        totalVisits,
+        stamps,
+        target: 5,
+        rewardsAvailable,
+        redeemedCount
+      });
+    } catch (err) {
+      res.status(500).json({ error: 'ตรวจสอบแต้มสะสมไม่สำเร็จ' });
+    }
+  });
+
+  // Admin: redeem 1 loyalty reward (5 stamps)
+  app.post('/api/workshop/loyalty/redeem', requireAdmin, async (req, res) => {
+    try {
+      const phone = normPhone(req.body && req.body.phone);
+      if (phone.length < 6) return res.status(400).json({ error: 'กรุณาระบุเบอร์โทรลูกค้าให้ถูกต้อง' });
+      const [jobs, loyalty] = await Promise.all([
+        readStore(KEYS.jobs, req),
+        readStore(KEYS.loyalty, req)
+      ]);
+      const totalVisits = jobs.filter(j => (j.status === 'done' || j.status === 'delivered') && normPhone(j.phone).endsWith(phone.slice(-8))).length;
+      let rec = loyalty.find(x => normPhone(x.phone) === phone || (phone.length >= 8 && normPhone(x.phone).endsWith(phone.slice(-8))));
+      const currentRedeemed = rec ? Math.max(0, Math.floor(cleanNum(rec.redeemedCount, 0))) : 0;
+      if (totalVisits - currentRedeemed * 5 < 5) {
+        return res.status(400).json({ error: 'แต้มสะสมยังไม่ครบ 5 ครั้งสำหรับแลกสิทธิ์' });
+      }
+      if (rec) {
+        rec.redeemedCount = currentRedeemed + 1;
+        rec.lastRedeemedAt = new Date().toISOString();
+      } else {
+        rec = { id: makeId('LYL', loyalty), phone, redeemedCount: 1, lastRedeemedAt: new Date().toISOString() };
+        loyalty.push(rec);
+      }
+      await writeStore(KEYS.loyalty, loyalty, req);
+      res.json({ ok: true, loyalty });
+    } catch (err) {
+      res.status(500).json({ error: 'บันทึกการแลกแต้มไม่สำเร็จ' });
+    }
+  });
+
+  // Admin: Service Preset Packages CRUD
+  app.get('/api/workshop/presets', requireAdmin, async (req, res) => {
+    const presets = await readStore(KEYS.presets, req);
+    res.json({ presets });
+  });
+
+  app.post('/api/workshop/presets', requireAdmin, async (req, res) => {
+    try {
+      const b = req.body || {};
+      const name = String(b.name || '').trim();
+      if (!name) return res.status(400).json({ error: 'กรุณากรอกชื่อชุดบริการ' });
+      const list = await readStore(KEYS.presets, req);
+      const items = Array.isArray(b.items) ? b.items.map(it => ({
+        inventoryId: String(it.inventoryId || ''),
+        name: String(it.name || '').trim(),
+        category: ['part', 'accessory', 'fluid', 'labor'].includes(it.category) ? it.category : 'part',
+        qty: Math.max(0.1, cleanNum(it.qty, 1)),
+        costPrice: Math.max(0, roundMoney(it.costPrice)),
+        sellPrice: Math.max(0, roundMoney(it.sellPrice))
+      })).filter(it => it.name) : [];
+      let row = b.id ? list.find(x => x.id === b.id) : null;
+      if (row) {
+        row.name = name;
+        row.desc = String(b.desc || '').trim();
+        row.items = items;
+      } else {
+        row = { id: makeId('PRE', list), name, desc: String(b.desc || '').trim(), items };
+        list.push(row);
+      }
+      await writeStore(KEYS.presets, list, req);
+      res.json({ preset: row, presets: list });
+    } catch (err) {
+      res.status(500).json({ error: 'บันทึกชุดบริการไม่สำเร็จ' });
+    }
+  });
+
+  app.delete('/api/workshop/presets/:id', requireAdmin, async (req, res) => {
+    const list = await readStore(KEYS.presets, req);
+    const next = list.filter(x => x.id !== req.params.id);
+    await writeStore(KEYS.presets, next, req);
+    res.json({ ok: true, presets: next });
+  });
+
+  // Admin: One-click deliver & collect full payment
+  app.post('/api/workshop/jobs/:id/quick-deliver', requireAdmin, async (req, res) => {
+    try {
+      const jobs = await readStore(KEYS.jobs, req);
+      const job = jobs.find(j => j.id === req.params.id);
+      if (!job) return res.status(404).json({ error: 'ไม่พบใบงานนี้' });
+      const method = (req.body && ['cash', 'transfer', 'card', 'other'].includes(req.body.paymentMethod))
+        ? req.body.paymentMethod
+        : (job.paymentMethod || 'transfer');
+      const total = roundMoney(job.grandTotal);
+      job.status = 'delivered';
+      job.paymentMethod = method;
+      job.paidAmount = total;
+      job.debtAmount = 0;
+      job.doneDate = job.doneDate || getBangkokNow().date;
+      job.updatedAt = new Date().toISOString();
+      await writeStore(KEYS.jobs, jobs, req);
+      const inventory = await readStore(KEYS.inventory, req);
+      const customers = await readStore(KEYS.customers, req);
+      res.json({ ok: true, job, jobs, inventory, customers });
+    } catch (err) {
+      res.status(500).json({ error: 'ส่งมอบและรับเงินไม่สำเร็จ' });
     }
   });
 };

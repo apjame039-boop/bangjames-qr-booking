@@ -19,6 +19,8 @@
     logs: [],
     expenses: [],
     closings: [],
+    presets: [],
+    loyalty: [],
     pnl: null,
     pnlYear: String(new Date().getFullYear()),
     monthlyTarget: 150000,
@@ -112,6 +114,8 @@
       ws.logs = d.logs || [];
       ws.expenses = d.expenses || [];
       ws.closings = d.closings || [];
+      ws.presets = Array.isArray(d.presets) ? d.presets : [];
+      ws.loyalty = Array.isArray(d.loyalty) ? d.loyalty : [];
       ws.pnlYear = ws.today.slice(0, 4);
       if (!ws.shop || ws.shop.isMaster) {
         try {
@@ -469,6 +473,13 @@
           const cards = items.map(j => {
             const u = getUrgencyInfo(j);
             const cls = u.type === 'overdue' ? 'ws-card-overdue' : (u.type === 'due_today' ? 'ws-card-due-today' : '');
+            const nextBtn = j.status === 'waiting'
+              ? `<button type="button" data-ws-quick-status="${esc(j.id)}" data-ws-next-st="in_progress" class="mt-1 px-1.5 py-0.5 rounded bg-amber-600 text-white text-[10px] font-bold">▶ เริ่มทำ</button>`
+              : (j.status === 'in_progress' || j.status === 'waiting_parts'
+                ? `<button type="button" data-ws-quick-status="${esc(j.id)}" data-ws-next-st="done" class="mt-1 px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">✓ เสร็จแล้ว</button>`
+                : (j.status === 'done'
+                  ? `<button type="button" data-ws-quick-deliver="${esc(j.id)}" class="mt-1 px-1.5 py-0.5 rounded bg-orange-600 text-white text-[10px] font-bold">฿ ส่งมอบ&รับเงิน</button>`
+                  : ''));
             return `
               <div class="ws-kanban-card ${cls}">
                 <div class="font-extrabold text-slate-900">${esc(j.id)} • ${esc(j.plate || '-')}</div>
@@ -476,6 +487,7 @@
                 <div class="text-[10px] ${u.type === 'overdue' ? 'text-red-700 font-extrabold' : u.type === 'due_today' ? 'text-amber-700 font-extrabold' : 'text-slate-500'}">
                   ${esc(j.mechanicName || 'ยังไม่ระบุช่าง')}${u.text ? ` • ${u.text}` : ''}
                 </div>
+                <div class="flex flex-wrap gap-1">${nextBtn}<button type="button" data-ws-qr-job="${esc(j.id)}" class="mt-1 px-1.5 py-0.5 rounded bg-slate-200 text-slate-800 text-[10px] font-bold">QR</button></div>
               </div>`;
           }).join('');
           return `
@@ -509,6 +521,8 @@
             <button type="button" data-ws-edit-job="${esc(j.id)}" class="px-2.5 py-1 rounded-lg bg-sky-50 text-sky-700 font-bold">แก้ไข/เพิ่มอะไหล่</button>
             <button type="button" data-ws-doc-job="${esc(j.id)}" class="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 font-bold">เอกสาร 5 แบบ</button>
             <button type="button" data-ws-chat-job="${esc(j.id)}" class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 font-bold">แชตลูกค้า 6 แบบ</button>
+            ${j.status !== 'delivered' && j.status !== 'cancelled' ? `<button type="button" data-ws-quick-deliver="${esc(j.id)}" class="px-2.5 py-1 rounded-lg bg-orange-600 text-white font-bold">ส่งมอบ & รับเงิน</button>` : ''}
+            <button type="button" data-ws-qr-job="${esc(j.id)}" class="px-2.5 py-1 rounded-lg bg-slate-800 text-white font-bold">QR แปะรถ</button>
             <button type="button" data-ws-track-job="${esc(j.id)}" class="px-2.5 py-1 rounded-lg bg-orange-50 text-orange-700 font-bold">ลิงก์ให้ลูกค้าเช็ก</button>
             <button type="button" data-ws-del-job="${esc(j.id)}" class="px-2.5 py-1 rounded-lg bg-red-50 text-red-700 font-bold ml-auto">ลบ</button>
           </div>
@@ -575,6 +589,13 @@
           </div>
           <div class="p-3 rounded-xl border border-slate-200 space-y-2">
             <p class="font-extrabold text-slate-800">รายการอะไหล่ ของแต่ง และค่าแรงในใบงาน</p>
+            ${Array.isArray(ws.presets) && ws.presets.length ? `
+              <div class="bg-orange-50 border border-orange-200 rounded-lg p-2 space-y-1.5">
+                <div class="text-[11px] font-extrabold text-orange-800">⚡ ชุดบริการสำเร็จรูป (คลิกเดียวลงรายการครบ)</div>
+                <div class="flex flex-wrap gap-1.5">
+                  ${ws.presets.map(p => `<button type="button" data-ws-apply-preset="${esc(p.id)}" class="px-2.5 py-1 rounded-lg bg-white hover:bg-orange-600 hover:text-white border border-orange-300 text-slate-900 font-bold text-[11px] transition">${esc(p.name)}</button>`).join('')}
+                </div>
+              </div>` : ''}
             <div class="flex flex-wrap gap-2">
               <select id="ws-pick-inv" class="flex-1 min-w-[200px] px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white">${invOptions}</select>
               <button type="button" id="ws-add-inv-item" class="px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white font-bold">+ เพิ่มจากสต็อก</button>
@@ -620,17 +641,30 @@
       <div class="space-y-3">
         ${sectionHeader('ws-bg-red', 'ศูนย์แจ้งเตือน', `<span>รวมทั้งหมด ${a.total} รายการ</span>`)}
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
-          ${tblBox('ws-bg-red', `งานเลยนัดและนัดรับวันนี้ (${a.dueUrgent.length})`, ['ใบงาน / ทะเบียน', 'โทรศัพท์', 'สถานะ', 'แจ้งเตือน'],
-            a.dueUrgent.map(j => { const u = getUrgencyInfo(j); return `<tr><td class="py-1.5 px-2 font-semibold">${esc(j.id)} • ${esc(j.plate)} • ${esc(j.customerName)}</td><td class="py-1.5 px-2">${esc(j.phone || '-')}</td><td class="py-1.5 px-2">${statusLabel(j.status)}</td><td class="py-1.5 px-2 font-extrabold ${u.type === 'overdue' ? 'text-red-600' : 'text-amber-600'}">${u.text}</td></tr>`; }).join(''), 'ไม่มีงานเลยนัดหรือนัดวันนี้')}
-          ${tblBox('ws-bg-brown', `ลูกหนี้ค้างชำระ (${a.debtors.length})`, ['ใบงาน / ทะเบียน', 'โทรศัพท์', 'กำหนดนัด', 'ค้าง (฿)'],
-            a.debtors.map(j => `<tr><td class="py-1.5 px-2 font-semibold">${esc(j.id)} • ${esc(j.plate)} • ${esc(j.customerName)}</td><td class="py-1.5 px-2">${esc(j.phone || '-')}</td><td class="py-1.5 px-2">${esc(j.dueDate || '-')}</td><td class="py-1.5 px-2 font-extrabold text-rose-700">${fmt(j.debtAmount)}</td></tr>`).join(''), 'ไม่มีลูกหนี้ค้างชำระ')}
-          ${tblBox('ws-bg-amber', `ครบกำหนดเช็คระยะ / อะไหล่ต้องสั่ง (${a.serviceDue.length + a.lowStock.length})`, ['รายการ / ทะเบียน', 'เบอร์ / หมวด', 'สถานะ', 'หมายเหตุ'],
+          ${tblBox('ws-bg-red', `งานเลยนัดและนัดรับวันนี้ (${a.dueUrgent.length})`, ['ใบงาน / ทะเบียน', 'สถานะ', 'แจ้งเตือน', 'LINE'],
+            a.dueUrgent.map(j => {
+              const u = getUrgencyInfo(j);
+              const msg = `สวัสดีครับคุณ${j.customerName || ''} รถทะเบียน ${j.plate || '-'} (ใบงาน ${j.id}) สถานะ: ${statusLabel(j.status)} • เช็กสถานะสดได้ที่ ${getTrackUrl(j.id)} ครับ`;
+              return `<tr><td class="py-1.5 px-2 font-semibold">${esc(j.id)} • ${esc(j.plate)} • ${esc(j.customerName)}</td><td class="py-1.5 px-2">${statusLabel(j.status)}</td><td class="py-1.5 px-2 font-extrabold ${u.type === 'overdue' ? 'text-red-600' : 'text-amber-600'}">${u.text}</td><td class="py-1.5 px-2"><button type="button" data-ws-copy-msg="${esc(msg)}" class="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">คัดลอก</button></td></tr>`;
+            }).join(''), 'ไม่มีงานเลยนัดหรือนัดวันนี้')}
+          ${tblBox('ws-bg-brown', `ลูกหนี้ค้างชำระ (${a.debtors.length})`, ['ใบงาน / ทะเบียน', 'กำหนดนัด', 'ค้าง (฿)', 'LINE'],
+            a.debtors.map(j => {
+              const msg = `สวัสดีครับคุณ${j.customerName || ''} แจ้งยอดค้างชำระใบงาน ${j.id} (${j.plate || '-'}) จำนวน ฿${fmt(j.debtAmount)} ครับ ขอบคุณที่ใช้บริการอู่บังเจมส์ครับ`;
+              return `<tr><td class="py-1.5 px-2 font-semibold">${esc(j.id)} • ${esc(j.plate)} • ${esc(j.customerName)}</td><td class="py-1.5 px-2">${esc(j.dueDate || '-')}</td><td class="py-1.5 px-2 font-extrabold text-rose-700">${fmt(j.debtAmount)}</td><td class="py-1.5 px-2"><button type="button" data-ws-copy-msg="${esc(msg)}" class="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">คัดลอก</button></td></tr>`;
+            }).join(''), 'ไม่มีลูกหนี้ค้างชำระ')}
+          ${tblBox('ws-bg-amber', `ครบกำหนดเช็คระยะ / อะไหล่ต้องสั่ง (${a.serviceDue.length + a.lowStock.length})`, ['รายการ / ทะเบียน', 'สถานะ', 'หมายเหตุ', 'LINE'],
             [
-              ...a.lowStock.map(i => `<tr class="bg-amber-50/50"><td class="py-1.5 px-2 font-semibold">${esc(i.name)}</td><td class="py-1.5 px-2">สต็อก (${catLabel(i.category)})</td><td class="py-1.5 px-2 font-bold text-red-600">เหลือ ${i.stock}</td><td class="py-1.5 px-2">จุดสั่ง ${i.minStock} ${esc(i.unit)}</td></tr>`),
-              ...a.serviceDue.map(c => `<tr><td class="py-1.5 px-2 font-semibold">${esc(c.plate)} • ${esc(c.customerName)}</td><td class="py-1.5 px-2">${esc(c.phone || '-')}</td><td class="py-1.5 px-2 font-bold text-amber-700">ครบเช็คระยะ</td><td class="py-1.5 px-2">${fmt(c.currentMileage)} / ${fmt(c.nextServiceMileage)} กม.</td></tr>`)
+              ...a.lowStock.map(i => `<tr class="bg-amber-50/50"><td class="py-1.5 px-2 font-semibold">${esc(i.name)}</td><td class="py-1.5 px-2 font-bold text-red-600">เหลือ ${i.stock}</td><td class="py-1.5 px-2">จุดสั่ง ${i.minStock} ${esc(i.unit)}</td><td class="py-1.5 px-2">-</td></tr>`),
+              ...a.serviceDue.map(c => {
+                const msg = `สวัสดีครับคุณ${c.customerName || ''} รถทะเบียน ${c.plate || '-'} ใกล้ถึงรอบเช็คระยะแล้วครับ (${fmt(c.nextServiceMileage)} กม.) จองคิวด่วนได้ที่ ${window.location.origin} ครับ`;
+                return `<tr><td class="py-1.5 px-2 font-semibold">${esc(c.plate)} • ${esc(c.customerName)}</td><td class="py-1.5 px-2 font-bold text-amber-700">ครบเช็คระยะ</td><td class="py-1.5 px-2">${fmt(c.currentMileage)} / ${fmt(c.nextServiceMileage)}</td><td class="py-1.5 px-2"><button type="button" data-ws-copy-msg="${esc(msg)}" class="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">คัดลอก</button></td></tr>`;
+              })
             ].join(''), 'ทุกรายการปกติ')}
-          ${tblBox('ws-bg-brown', `ภาษี / พ.ร.บ. ใกล้หมดอายุ (${a.taxPrb.length})`, ['ทะเบียนรถ / ชื่อ', 'โทรศัพท์', 'หมดอายุ', 'สถานะ'],
-            a.taxPrb.map(x => `<tr><td class="py-1.5 px-2 font-semibold">${esc(x.plate)} • ${esc(x.customerName)} (${esc(x.alertType)})</td><td class="py-1.5 px-2">${esc(x.phone || '-')}</td><td class="py-1.5 px-2">${esc(x.expiryDate)}</td><td class="py-1.5 px-2 font-extrabold ${x.daysLeft < 0 ? 'text-red-600' : 'text-amber-700'}">${x.daysLeft < 0 ? `หมดแล้ว ${Math.abs(x.daysLeft)} วัน` : `อีก ${x.daysLeft} วัน`}</td></tr>`).join(''), 'ไม่มีรถใกล้หมดภาษี/พ.ร.บ.')}
+          ${tblBox('ws-bg-brown', `ภาษี / พ.ร.บ. ใกล้หมดอายุ (${a.taxPrb.length})`, ['ทะเบียนรถ / ชื่อ', 'หมดอายุ', 'สถานะ', 'LINE'],
+            a.taxPrb.map(x => {
+              const msg = `สวัสดีครับคุณ${x.customerName || ''} แจ้งเตือน${x.alertType}รถทะเบียน ${x.plate || '-'} หมดอายุวันที่ ${x.expiryDate} ครับ สามารถเข้ามาตรวจเช็ครถพร้อมกันได้ที่อู่บังเจมส์ครับ`;
+              return `<tr><td class="py-1.5 px-2 font-semibold">${esc(x.plate)} • ${esc(x.customerName)} (${esc(x.alertType)})</td><td class="py-1.5 px-2">${esc(x.expiryDate)}</td><td class="py-1.5 px-2 font-extrabold ${x.daysLeft < 0 ? 'text-red-600' : 'text-amber-700'}">${x.daysLeft < 0 ? `หมดแล้ว ${Math.abs(x.daysLeft)} วัน` : `อีก ${x.daysLeft} วัน`}</td><td class="py-1.5 px-2"><button type="button" data-ws-copy-msg="${esc(msg)}" class="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">คัดลอก</button></td></tr>`;
+            }).join(''), 'ไม่มีรถใกล้หมดภาษี/พ.ร.บ.')}
         </div>
       </div>`;
   }
@@ -886,7 +920,25 @@
           <button type="submit" class="col-span-2 sm:col-span-4 py-2 rounded-lg ws-bg-slate text-white font-bold">บันทึกข้อมูลรถ / ลูกค้า</button>
         </form>
         <div class="space-y-1.5 text-xs">
-          ${ws.customers.map(c => `<div class="p-2.5 rounded-xl border border-slate-200 flex flex-wrap justify-between gap-2 items-center"><div><strong>${esc(c.plate)}</strong> • ${esc(c.brandModel)} — ${esc(c.customerName)} (${esc(c.phone)}) | ไมล์ ${fmt(c.currentMileage)} / นัด ${fmt(c.nextServiceMileage)} | ภาษี: ${esc(c.taxExpiry || '-')} | พ.ร.บ.: ${esc(c.prbExpiry || '-')}</div><button type="button" data-ws-del-cust="${esc(c.id)}" class="text-red-600 font-bold">ลบ</button></div>`).join('') || '<p class="text-slate-500 text-center py-4">ยังไม่มีข้อมูลลูกค้า</p>'}
+          ${ws.customers.map(c => {
+            const pNorm = String(c.phone || '').replace(/\D/g, '');
+            const visits = pNorm.length >= 6 ? ws.jobs.filter(j => (j.status === 'done' || j.status === 'delivered') && String(j.phone || '').replace(/\D/g, '').endsWith(pNorm.slice(-8))).length : 0;
+            const lRec = pNorm.length >= 6 ? (ws.loyalty || []).find(x => String(x.phone || '').replace(/\D/g, '').endsWith(pNorm.slice(-8))) : null;
+            const redeemed = lRec ? Number(lRec.redeemedCount || 0) : 0;
+            const avail = Math.max(0, visits - redeemed * 5);
+            const canRedeem = pNorm.length >= 6 && avail >= 5;
+            return `<div class="p-2.5 rounded-xl border border-slate-200 bg-white flex flex-wrap justify-between gap-2 items-center">
+              <div>
+                <strong>${esc(c.plate)}</strong> • ${esc(c.brandModel)} — ${esc(c.customerName)} (${esc(c.phone)})
+                ${pNorm.length >= 6 ? `<span class="ml-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold ${canRedeem ? 'bg-orange-500 text-white' : 'bg-slate-100 text-slate-700'}">แต้ม ${avail % 5}/5${Math.floor(avail/5) > 0 ? ` • แลกได้ ${Math.floor(avail/5)} สิทธิ์` : ''}</span>` : ''}
+                <div class="text-[11px] text-slate-500 mt-0.5">ไมล์ ${fmt(c.currentMileage)} / นัด ${fmt(c.nextServiceMileage)} | ภาษี: ${esc(c.taxExpiry || '-')} | พ.ร.บ.: ${esc(c.prbExpiry || '-')}</div>
+              </div>
+              <div class="flex items-center gap-2">
+                ${canRedeem ? `<button type="button" data-ws-redeem-loyalty="${esc(c.phone)}" class="px-2.5 py-1 rounded-lg bg-orange-600 text-white text-[11px] font-bold">แลกสิทธิ์ฟรี</button>` : ''}
+                <button type="button" data-ws-del-cust="${esc(c.id)}" class="text-red-600 font-bold">ลบ</button>
+              </div>
+            </div>`;
+          }).join('') || '<p class="text-slate-500 text-center py-4">ยังไม่มีข้อมูลลูกค้า</p>'}
         </div>
       </div>`;
   }
@@ -1003,6 +1055,72 @@
     }
     root.innerHTML = body;
     bindEvents(root);
+  }
+
+  function openQrTagModal(job) {
+    const m = document.getElementById('ws-chat-modal');
+    if (!m || !job) return;
+    const url = getTrackUrl(job.id);
+    const qrImg = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(url)}`;
+    m.innerHTML = `<div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-3 text-center">
+      <div class="flex items-center justify-between text-left border-b border-slate-200 pb-2">
+        <h3 class="font-extrabold text-sm text-slate-900">QR ใบงานแปะรถ (${esc(job.id)})</h3>
+        <button type="button" id="ws-chat-close" class="px-2.5 py-1 rounded-lg bg-slate-200 text-xs font-bold">ปิด</button>
+      </div>
+      <div class="p-4 rounded-xl border-2 border-dashed border-slate-300 bg-white space-y-2">
+        <p class="font-extrabold text-xs text-orange-600">อู่บังเจมส์ รีแมพ & เซอร์วิส (JKT Dyno)</p>
+        <img src="${qrImg}" alt="QR ${esc(job.id)}" class="w-44 h-44 mx-auto rounded-lg border border-slate-200" />
+        <p class="font-extrabold text-base text-slate-900">${esc(job.id)} • ${esc(job.plate || '-')}</p>
+        <p class="text-xs font-semibold text-slate-700">${esc(job.brandModel || '-')} • ${esc(job.customerName || '-')}</p>
+        <p class="text-[10px] text-slate-500">สแกนเพื่อเช็กสถานะรถแบบเรียลไทม์</p>
+      </div>
+      <div class="flex gap-2">
+        <button type="button" id="ws-qr-print-btn" class="flex-1 py-2 rounded-xl bg-slate-900 text-white text-xs font-extrabold">พิมพ์แปะรถ</button>
+        <button type="button" id="ws-qr-copy-btn" class="flex-1 py-2 rounded-xl bg-orange-600 text-white text-xs font-extrabold">คัดลอกลิงก์</button>
+      </div>
+    </div>`;
+    m.querySelector('#ws-chat-close')?.addEventListener('click', () => m.classList.add('hidden'));
+    m.querySelector('#ws-qr-print-btn')?.addEventListener('click', () => window.print());
+    m.querySelector('#ws-qr-copy-btn')?.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(url); toast('คัดลอกลิงก์เช็กสถานะแล้ว'); } catch { toast(url); }
+    });
+    m.classList.remove('hidden');
+  }
+
+  function openQuickDeliverModal(job) {
+    const m = document.getElementById('ws-chat-modal');
+    if (!m || !job) return;
+    m.innerHTML = `<div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-3 text-xs">
+      <div class="flex items-center justify-between border-b border-slate-200 pb-2">
+        <h3 class="font-extrabold text-sm text-slate-900">ส่งมอบ & รับเงิน (${esc(job.id)})</h3>
+        <button type="button" id="ws-chat-close" class="px-2.5 py-1 rounded-lg bg-slate-200 font-bold">ปิด</button>
+      </div>
+      <div class="bg-orange-50 border border-orange-200 rounded-xl p-3 space-y-1">
+        <p class="font-extrabold text-slate-900">${esc(job.plate || '-')} • ${esc(job.brandModel || '-')}</p>
+        <p class="text-slate-700">ลูกค้า: ${esc(job.customerName || '-')}</p>
+        <p class="text-lg font-extrabold text-orange-600">ยอดรับเต็ม: ฿${fmt(job.grandTotal)}</p>
+        <p class="text-[11px] text-slate-500">กดเลือกช่องทางจ่าย ระบบจะลงยอดเข้าปิดยอดรายวัน ค่าคอม และงบ 12 เดือนให้อัตโนมัติครับ</p>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" data-ws-confirm-pay="cash" class="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold">รับเงินสด</button>
+        <button type="button" data-ws-confirm-pay="transfer" class="py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold">โอน / พร้อมเพย์</button>
+      </div>
+    </div>`;
+    m.querySelector('#ws-chat-close')?.addEventListener('click', () => m.classList.add('hidden'));
+    m.querySelectorAll('[data-ws-confirm-pay]').forEach(btn => btn.addEventListener('click', async () => {
+      const paymentMethod = btn.getAttribute('data-ws-confirm-pay');
+      try {
+        const d = await api(`/jobs/${encodeURIComponent(job.id)}/quick-deliver`, { method: 'POST', body: JSON.stringify({ paymentMethod }) });
+        ws.jobs = d.jobs || ws.jobs;
+        await loadPnl(ws.pnlYear);
+        m.classList.add('hidden');
+        const msg = `ส่งมอบรถ ${job.plate || job.id} เรียบร้อยแล้วครับ ยอดชำระ ฿${fmt(job.grandTotal)} (${paymentMethod === 'cash' ? 'เงินสด' : 'โอน/พร้อมเพย์'}) ขอบคุณที่ใช้บริการอู่บังเจมส์ครับ`;
+        try { await navigator.clipboard.writeText(msg); } catch {}
+        toast(`ปิดงาน & รับเงิน ${job.id} สำเร็จ (คัดลอกข้อความแจ้งลูกค้าแล้ว)`);
+        render();
+      } catch (err) { toast(err.message); }
+    }));
+    m.classList.remove('hidden');
   }
 
   function openDocumentModal(job, docType = 'receipt') {
@@ -1367,6 +1485,56 @@
       try { const d = await api(`/logs/${encodeURIComponent(btn.getAttribute('data-ws-del-log'))}`, { method: 'DELETE' }); ws.logs = d.logs; toast('ลบบันทึกผลจูน/กำลังอัดแล้ว'); render(); } catch (err) { toast(err.message); }
     }));
 
+    // Quick status, Quick Deliver, QR Tag, Preset Apply, Alerts Copy, Loyalty Redeem
+    root.querySelectorAll('[data-ws-quick-status]').forEach(btn => btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-ws-quick-status');
+      const nextSt = btn.getAttribute('data-ws-next-st');
+      try {
+        const d = await api(`/jobs/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ status: nextSt }) });
+        ws.jobs = d.jobs; ws.inventory = d.inventory; ws.customers = d.customers;
+        await loadPnl(ws.pnlYear);
+        const job = ws.jobs.find(j => j.id === id);
+        if (job && nextSt === 'done') {
+          const msg = `สวัสดีครับคุณ${job.customerName || ''} รถทะเบียน ${job.plate || '-'} (ใบงาน ${job.id}) ทำเสร็จเรียบร้อยพร้อมรับรถแล้วครับ เช็กรายละเอียดได้ที่ ${getTrackUrl(job.id)} ครับ`;
+          try { await navigator.clipboard.writeText(msg); } catch {}
+          toast(`อัปเดตเป็น "เสร็จ รอรับรถ" และคัดลอกข้อความแจ้งรับรถแล้ว!`);
+        } else {
+          toast(`อัปเดตสถานะ ${id} → ${statusLabel(nextSt)} เรียบร้อย`);
+        }
+        render();
+      } catch (err) { toast(err.message); }
+    }));
+    root.querySelectorAll('[data-ws-quick-deliver]').forEach(btn => btn.addEventListener('click', () => {
+      const job = ws.jobs.find(j => j.id === btn.getAttribute('data-ws-quick-deliver'));
+      if (job) openQuickDeliverModal(job);
+    }));
+    root.querySelectorAll('[data-ws-qr-job]').forEach(btn => btn.addEventListener('click', () => {
+      const job = ws.jobs.find(j => j.id === btn.getAttribute('data-ws-qr-job'));
+      if (job) openQrTagModal(job);
+    }));
+    root.querySelectorAll('[data-ws-apply-preset]').forEach(btn => btn.addEventListener('click', () => {
+      const p = (ws.presets || []).find(x => x.id === btn.getAttribute('data-ws-apply-preset'));
+      if (!p) return;
+      (p.items || []).forEach(it => ws.jobItemsDraft.push({ ...it }));
+      const sym = root.querySelector('#ws-j-symptom');
+      if (sym && !sym.value.trim()) sym.value = p.name;
+      preserveJobAndRender();
+      toast(`เพิ่มชุด "${p.name}" ลงใบงานแล้ว`);
+    }));
+    root.querySelectorAll('[data-ws-copy-msg]').forEach(btn => btn.addEventListener('click', async () => {
+      const msg = btn.getAttribute('data-ws-copy-msg') || '';
+      try { await navigator.clipboard.writeText(msg); toast('คัดลอกข้อความพร้อมส่ง LINE แล้ว!'); } catch { toast(msg); }
+    }));
+    root.querySelectorAll('[data-ws-redeem-loyalty]').forEach(btn => btn.addEventListener('click', async () => {
+      const phone = btn.getAttribute('data-ws-redeem-loyalty');
+      try {
+        const d = await api('/loyalty/redeem', { method: 'POST', body: JSON.stringify({ phone }) });
+        ws.loyalty = d.loyalty || ws.loyalty;
+        toast('แลกสิทธิ์ลูกค้าประจำครบ 5 ครั้งเรียบร้อย!');
+        render();
+      } catch (err) { toast(err.message); }
+    }));
+
     // Daily closing & Finance
     const updateClosingMath = () => {
       const expEl = root.querySelector('#ws-cl-expected');
@@ -1458,10 +1626,98 @@
     check();
   }
 
+  async function mountPublicShowcase() {
+    const tabBooking = document.getElementById('tab-booking');
+    if (!tabBooking || document.getElementById('jkt-dyno-showcase')) return;
+    try {
+      const res = await fetch('/api/workshop/public-showcase');
+      if (!res.ok) return;
+      const d = await res.json();
+      const items = Array.isArray(d.items) ? d.items : [];
+      if (!items.length) return;
+      const box = document.createElement('div');
+      box.id = 'jkt-dyno-showcase';
+      box.className = 'mt-5 rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm';
+      box.innerHTML = `
+        <div class="bg-slate-900 text-white px-4 py-3 border-b-2 border-orange-500 flex items-center justify-between">
+          <div>
+            <p class="text-[11px] font-bold text-orange-400">ผลงานจริงจากห้องไดโน่</p>
+            <h3 class="text-sm sm:text-base font-extrabold">ผลจูน & แรงม้าก่อน–หลังล่าสุด</h3>
+          </div>
+          <span class="px-2 py-0.5 rounded-full bg-orange-500/20 text-orange-300 text-[10px] font-bold">${items.length} ผลงาน</span>
+        </div>
+        <div class="p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+          ${items.slice(0, 6).map(it => `
+            <div class="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-1">
+              <div class="flex items-center justify-between gap-2">
+                <strong class="text-slate-900 truncate">${esc(it.model)}</strong>
+                ${it.hpGain !== null ? `<span class="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">+${it.hpGain} HP${it.hpPct !== null ? ` (+${it.hpPct}%)` : ''}</span>` : ''}
+              </div>
+              ${it.type === 'car_engine'
+                ? `<p class="text-slate-600 text-[11px]">งานเครื่องยนต์ / วัดกำลังอัด</p>`
+                : `<p class="text-slate-700 font-bold">HP: ${it.hpBefore ?? '-'} → <span class="text-orange-600">${it.hpAfter ?? '-'}</span> ${it.torqueAfter ? `| Tq: ${it.torqueAfter}` : ''}</p>
+                   <p class="text-[10px] text-slate-500">${it.afr ? `AFR ${esc(it.afr)} • ` : ''}${it.ecuFile ? `ECU ${esc(it.ecuFile)} • ` : ''}${esc(it.date || '')}</p>`}
+              ${it.notes ? `<p class="text-[10px] text-slate-500 truncate">${esc(it.notes)}</p>` : ''}
+            </div>`).join('')}
+        </div>`;
+      tabBooking.appendChild(box);
+    } catch {}
+  }
+
+  function mountInlineLoyaltyCard() {
+    const input = document.getElementById('status-search-input');
+    const tabStatus = document.getElementById('tab-status');
+    if (!input || !tabStatus || document.getElementById('jkt-loyalty-card')) return;
+    const box = document.createElement('div');
+    box.id = 'jkt-loyalty-card';
+    box.className = 'hidden mt-3 rounded-2xl border border-orange-200 bg-gradient-to-r from-slate-900 to-slate-800 text-white p-4 text-xs shadow';
+    input.parentElement?.parentElement?.appendChild(box);
+    let t = null;
+    const run = async () => {
+      const digits = (input.value || '').replace(/\D/g, '');
+      if (digits.length < 6) { box.classList.add('hidden'); return; }
+      try {
+        const res = await fetch(`/api/workshop/public-loyalty?phone=${encodeURIComponent(digits)}`);
+        if (!res.ok) return;
+        const d = await res.json();
+        if (!d.found) { box.classList.add('hidden'); return; }
+        const dots = Array.from({ length: d.target || 5 }, (_, idx) => {
+          const filled = idx < d.stamps || d.rewardsAvailable > 0;
+          return `<span class="w-8 h-8 rounded-full flex items-center justify-center font-extrabold text-xs ${filled ? 'bg-orange-500 text-white' : 'bg-white/15 text-slate-300'}">${filled ? '✓' : idx + 1}</span>`;
+        }).join('');
+        box.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+            <div>
+              <p class="text-[10px] text-orange-400 font-bold">การ์ดสะสมแต้มลูกค้าประจำ</p>
+              <p class="font-extrabold text-sm">มาใช้บริการแล้ว ${d.totalVisits} ครั้ง${d.lastModel ? ` (${esc(d.lastModel)})` : ''}</p>
+            </div>
+            ${d.rewardsAvailable > 0 ? `<span class="px-2.5 py-1 rounded-full bg-orange-500 text-white font-extrabold text-[11px]">🎁 มีสิทธิ์แลก ${d.rewardsAvailable} ครั้ง!</span>` : `<span class="text-[11px] text-slate-300">อีก ${5 - d.stamps} ครั้งรับสิทธิ์พิเศษ</span>`}
+          </div>
+          <div class="flex items-center gap-2">${dots}</div>`;
+        box.classList.remove('hidden');
+      } catch {}
+    };
+    input.addEventListener('input', () => { clearTimeout(t); t = setTimeout(run, 300); });
+  }
+
+  function handleDeepLinkJob() {
+    try {
+      const p = new URLSearchParams(window.location.search);
+      const jid = p.get('job');
+      if (jid && getToken()) {
+        ws.activeSubTab = 'board';
+        setTimeout(() => loadBootstrap(true), 200);
+      }
+    } catch {}
+  }
+
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => { mountInlineCustomerTracker(); watchAdminDashboard(); });
+    document.addEventListener('DOMContentLoaded', () => { mountInlineCustomerTracker(); mountInlineLoyaltyCard(); mountPublicShowcase(); watchAdminDashboard(); handleDeepLinkJob(); });
   } else {
     mountInlineCustomerTracker();
+    mountInlineLoyaltyCard();
+    mountPublicShowcase();
     watchAdminDashboard();
+    handleDeepLinkJob();
   }
 })();
