@@ -772,6 +772,20 @@ module.exports = function mountWorkshopApi(app, ctx) {
         plate,
         model,
         customerName: String(b.customerName || '').trim(),
+        customerPhone: String(b.customerPhone || '').replace(/\D/g, '').slice(0, 15),
+        sourceBookingId: String(b.sourceBookingId || '').trim().toUpperCase(),
+        curvePoints: Array.isArray(b.curvePoints)
+          ? b.curvePoints
+              .map(pt => ({
+                rpm: pt && pt.rpm !== '' && pt.rpm !== null && pt.rpm !== undefined ? Math.max(0, Math.round(cleanNum(pt.rpm, 0))) : null,
+                hpBefore: pt && pt.hpBefore !== '' && pt.hpBefore !== null && pt.hpBefore !== undefined ? Number(cleanNum(pt.hpBefore, 0).toFixed(2)) : null,
+                hpAfter: pt && pt.hpAfter !== '' && pt.hpAfter !== null && pt.hpAfter !== undefined ? Number(cleanNum(pt.hpAfter, 0).toFixed(2)) : null,
+                torqueAfter: pt && pt.torqueAfter !== '' && pt.torqueAfter !== null && pt.torqueAfter !== undefined ? Number(cleanNum(pt.torqueAfter, 0).toFixed(2)) : null
+              }))
+              .filter(pt => pt.rpm !== null && pt.rpm > 0 && (pt.hpBefore !== null || pt.hpAfter !== null || pt.torqueAfter !== null))
+              .sort((a, b2) => a.rpm - b2.rpm)
+              .slice(0, 60)
+          : [],
         // Moto dyno fields
         ecuFile: String(b.ecuFile || '').trim(),
         mods: String(b.mods || '').trim(),
@@ -970,7 +984,9 @@ module.exports = function mountWorkshopApi(app, ctx) {
             torqueAfter: l.torqueAfter ?? null,
             afr: l.afr || '',
             maxRpm: l.maxRpm ?? null,
-            notes: l.notes || ''
+            notes: l.notes || '',
+            hasGraph: Array.isArray(l.curvePoints) && l.curvePoints.length >= 2,
+            curvePoints: Array.isArray(l.curvePoints) ? l.curvePoints : []
           };
         });
       res.json({ items });
@@ -1106,6 +1122,90 @@ module.exports = function mountWorkshopApi(app, ctx) {
       res.json({ ok: true, job, jobs, inventory, customers });
     } catch (err) {
       res.status(500).json({ error: 'ส่งมอบและรับเงินไม่สำเร็จ' });
+    }
+  });
+  // Public lookup for customer's own Dyno graph & horsepower (by plate, phone, or Q-XXX booking ID)
+  app.get('/api/workshop/public-dyno', async (req, res) => {
+    try {
+      const q = String(req.query.q || '').trim();
+      if (q.length < 2) return res.json({ items: [] });
+      const qLower = q.toLowerCase();
+      const qPlate = normPlate(q).replace(/\s+/g, '').toLowerCase();
+      const qDigits = q.replace(/\D/g, '');
+      const [logs, jobs, bookings] = await Promise.all([
+        readStore(KEYS.logs, req),
+        readStore(KEYS.jobs, req),
+        readBookings()
+      ]);
+
+      // Collect plates linked to matching booking/job IDs or phone
+      const matchedPlates = new Set();
+      const matchedBookingIds = new Set();
+      if (/^q-?\d+$/i.test(q)) matchedBookingIds.add(q.toUpperCase());
+      bookings.forEach(bk => {
+        const bp = String(bk.phone || '').replace(/\D/g, '');
+        const bPlate = normPlate(bk.plate || '').replace(/\s+/g, '').toLowerCase();
+        if (String(bk.id || '').toLowerCase() === qLower || (qDigits.length >= 6 && bp.endsWith(qDigits.slice(-8))) || (qPlate.length >= 3 && bPlate && bPlate.includes(qPlate))) {
+          if (bk.id) matchedBookingIds.add(String(bk.id).toUpperCase());
+          if (bPlate) matchedPlates.add(bPlate);
+        }
+      });
+      jobs.forEach(j => {
+        const jp = String(j.phone || '').replace(/\D/g, '');
+        const jPlate = normPlate(j.plate || '').replace(/\s+/g, '').toLowerCase();
+        if (String(j.id || '').toLowerCase() === qLower || (j.sourceBookingId && matchedBookingIds.has(String(j.sourceBookingId).toUpperCase())) || (qDigits.length >= 6 && jp.endsWith(qDigits.slice(-8))) || (qPlate.length >= 3 && jPlate && jPlate.includes(qPlate))) {
+          if (j.sourceBookingId) matchedBookingIds.add(String(j.sourceBookingId).toUpperCase());
+          if (jPlate) matchedPlates.add(jPlate);
+        }
+      });
+
+      const items = logs
+        .filter(l => {
+          const lp = normPlate(l.plate || '').replace(/\s+/g, '').toLowerCase();
+          const lPhone = String(l.customerPhone || '').replace(/\D/g, '');
+          const lBk = String(l.sourceBookingId || '').toUpperCase();
+          if (lBk && matchedBookingIds.has(lBk)) return true;
+          if (qDigits.length >= 6 && lPhone && lPhone.endsWith(qDigits.slice(-8))) return true;
+          if (lp && (matchedPlates.has(lp) || (qPlate.length >= 3 && lp.includes(qPlate)))) return true;
+          return false;
+        })
+        .slice()
+        .reverse()
+        .map(l => {
+          const hp1 = Number(l.hpBefore);
+          const hp2 = Number(l.hpAfter);
+          const hpGain = (Number.isFinite(hp1) && Number.isFinite(hp2) && hp1 > 0 && hp2 > 0)
+            ? Number((hp2 - hp1).toFixed(1))
+            : null;
+          const hpPct = (hpGain !== null && hp1 > 0) ? Math.round((hpGain / hp1) * 100) : null;
+          return {
+            id: l.id,
+            type: l.type || 'moto_dyno',
+            date: l.date || '',
+            plate: l.plate || '',
+            model: l.model || '',
+            ecuFile: l.ecuFile || '',
+            hpBefore: l.hpBefore ?? null,
+            hpAfter: l.hpAfter ?? null,
+            hpGain,
+            hpPct,
+            torqueAfter: l.torqueAfter ?? null,
+            afr: l.afr || '',
+            maxRpm: l.maxRpm ?? null,
+            cyl1: l.cyl1 ?? null,
+            cyl2: l.cyl2 ?? null,
+            cyl3: l.cyl3 ?? null,
+            cyl4: l.cyl4 ?? null,
+            cyl5: l.cyl5 ?? null,
+            cyl6: l.cyl6 ?? null,
+            notes: l.notes || '',
+            hasGraph: Array.isArray(l.curvePoints) && l.curvePoints.length >= 2,
+            curvePoints: Array.isArray(l.curvePoints) ? l.curvePoints : []
+          };
+        });
+      res.json({ items });
+    } catch (err) {
+      res.status(500).json({ error: 'ค้นหากราฟและผลจูนไม่สำเร็จ' });
     }
   });
 };
