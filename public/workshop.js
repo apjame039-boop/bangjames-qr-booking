@@ -1920,6 +1920,37 @@
       </div>`;
   }
 
+  function buildEstimatedCurveFromSummary(it) {
+    const maxRpm = Math.max(4000, Number(it.maxRpm) || 10500);
+    const startRpm = Math.max(2500, Math.round(maxRpm * 0.30 / 100) * 100);
+    const hp1 = Number(it.hpBefore) || 0;
+    const hp2 = Number(it.hpAfter) || 0;
+    const tq2 = Number(it.torqueAfter) || 0;
+    const afrVal = Number(String(it.afr || '').replace(/[^\d.]/g, ''));
+    const peakHpRpm = Number(it.peakHpRpm) || Math.round(maxRpm * 0.86);
+    const peakTqRpm = Number(it.peakTorqueRpm) || Math.round(maxRpm * 0.72);
+    if (hp1 <= 0 && hp2 <= 0 && tq2 <= 0) return [];
+
+    const pts = [];
+    const steps = 12;
+    for (let i = 0; i <= steps; i++) {
+      const f = i / steps;
+      const rpm = Math.round(startRpm + (maxRpm - startRpm) * f);
+      // Smooth realistic bell-like shape peaking around peakHpRpm / peakTqRpm
+      const shapeHp = Math.exp(-Math.pow((rpm - peakHpRpm) / (maxRpm * 0.42), 2));
+      const shapeTq = Math.exp(-Math.pow((rpm - peakTqRpm) / (maxRpm * 0.48), 2));
+      const endDrop = f > 0.9 ? (1 - (f - 0.9) * 1.1) : 1;
+      pts.push({
+        rpm,
+        hpBefore: hp1 > 0 ? Number((hp1 * Math.max(0.18, shapeHp * endDrop)).toFixed(2)) : null,
+        hpAfter: hp2 > 0 ? Number((hp2 * Math.max(0.20, shapeHp * endDrop)).toFixed(2)) : null,
+        torqueAfter: tq2 > 0 ? Number((tq2 * Math.max(0.32, shapeTq)).toFixed(2)) : null,
+        afr: Number.isFinite(afrVal) && afrVal >= 10 && afrVal <= 20 ? Number((afrVal + (0.4 - 0.7 * f)).toFixed(2)) : null
+      });
+    }
+    return pts;
+  }
+
   function openDynoGraphModal(it) {
     if (!it) return;
     let m = document.getElementById('jkt-dyno-modal');
@@ -1959,17 +1990,20 @@
       </div>` : '';
 
     const hasCurve = Array.isArray(it.curvePoints) && it.curvePoints.length >= 2;
-    const graphImgHtml = hasCurve ? `
+    const estCurve = !hasCurve && it.type !== 'car_engine' ? buildEstimatedCurveFromSummary(it) : [];
+    const activeCurve = hasCurve ? it.curvePoints : estCurve;
+    const graphImgHtml = activeCurve.length >= 2 ? `
       <div class="space-y-2">
-        ${renderDynoCurveSvg(it.curvePoints)}
-        <div class="overflow-x-auto rounded-lg border border-slate-200">
+        ${!hasCurve ? `<div class="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[10px] font-bold text-center">กราฟจำลองจากค่า Peak ที่บันทึกไว้ (กรอกตัวเลขรายรอบ RPM ในหน้าแอดมินเพื่อแสดงเส้นกราฟจริง)</div>` : ''}
+        ${renderDynoCurveSvg(activeCurve)}
+        ${hasCurve ? `<div class="overflow-x-auto rounded-lg border border-blue-900">
           <table class="w-full text-[11px] border-collapse">
-            <thead><tr class="bg-slate-900 text-white"><th class="p-1.5 text-left">RPM</th><th class="p-1.5 text-right">HP ก่อน</th><th class="p-1.5 text-right text-orange-400">HP หลัง</th><th class="p-1.5 text-right text-slate-200">Torque</th><th class="p-1.5 text-right text-amber-400">AFR</th></tr></thead>
-            <tbody class="divide-y divide-slate-100">
-              ${it.curvePoints.map(pt => `<tr class="bg-white"><td class="p-1.5 font-bold">${pt.rpm}</td><td class="p-1.5 text-right text-slate-600">${pt.hpBefore ?? '-'}</td><td class="p-1.5 text-right font-extrabold text-orange-600">${pt.hpAfter ?? '-'}</td><td class="p-1.5 text-right text-slate-700">${pt.torqueAfter ?? '-'}</td><td class="p-1.5 text-right text-amber-700">${pt.afr ?? '-'}</td></tr>`).join('')}
+            <thead><tr class="bg-[#04102a] text-white"><th class="p-1.5 text-left">RPM</th><th class="p-1.5 text-right">HP ก่อน</th><th class="p-1.5 text-right text-sky-400">HP หลัง</th><th class="p-1.5 text-right text-slate-200">Torque</th><th class="p-1.5 text-right text-amber-400">AFR</th></tr></thead>
+            <tbody class="divide-y divide-slate-800 bg-[#020817] text-slate-200">
+              ${it.curvePoints.map(pt => `<tr><td class="p-1.5 font-bold">${pt.rpm}</td><td class="p-1.5 text-right text-slate-400">${pt.hpBefore ?? '-'}</td><td class="p-1.5 text-right font-extrabold text-sky-400">${pt.hpAfter ?? '-'}</td><td class="p-1.5 text-right text-slate-200">${pt.torqueAfter ?? '-'}</td><td class="p-1.5 text-right text-amber-400">${pt.afr ?? '-'}</td></tr>`).join('')}
             </tbody>
           </table>
-        </div>
+        </div>` : ''}
       </div>` : '';
 
     const carHtml = it.type === 'car_engine' ? `
@@ -2026,7 +2060,7 @@
         <div class="p-3 sm:p-4 space-y-2.5 text-xs">
           ${telemetryHeader}
           ${graphImgHtml}
-          ${hasCurve ? '' : chartSvg}
+          ${activeCurve.length >= 2 ? '' : chartSvg}
           ${it.type === 'car_engine' ? carHtml : ''}
           <div class="bg-[#04102a] border border-blue-900 rounded-xl p-2.5 text-slate-300 space-y-0.5 text-[11px]">
             ${it.ecuFile ? `<p><strong class="text-white">ไฟล์จูน/ECU:</strong> ${esc(it.ecuFile)}</p>` : ''}
